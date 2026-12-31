@@ -1,7 +1,7 @@
 # RFC-0006: Model updates and rollback
 
 ## Metadata
-- Status: Planned
+- Status: Implemented
 - Created: 2026-12-31
 - Related: requirement R9; RFC-0005
 
@@ -19,5 +19,15 @@ Install a pinned model, see whether its repository has a newer file, move to it,
 
 ## Tasks
 
-- [ ] `install`, `check`, `update`, `rollback`.
-- [ ] Tests with a simulated download program: resume, corrupt file, no update, update and rollback, little disk space.
+- [x] `install`, `check`, `update`, `rollback`.
+- [x] Tests with a simulated download program: resume, corrupt file, no update, update and rollback, little disk space.
+
+## Implementation record
+
+`src/update.rs`, `forge models install`, `check`, `update` and `rollback`, `tests/update.rs`.
+
+- A new commit in the repository only counts as an update when the file's SHA-256 changes.
+- The previous pins are kept in `<state>/pins/<id>.json`. The TOML is checked before it is saved, so an update cannot leave a configuration The Forge would refuse.
+- A finished download with a wrong digest is discarded, because resuming it would never fix it.
+- `forge models check` was run on 2026-12-31 against the real API: both models are up to date. A real `update` has therefore not been exercised; it is covered by simulated downloads.
+- Old files are never removed. There is no command to free that space yet.

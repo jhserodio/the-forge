@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::json;
+use std::io::IsTerminal;
 use std::{path::PathBuf, process::ExitCode};
 use the_forge::{
     config,
@@ -9,7 +10,7 @@ use the_forge::{
     engine::Health,
     history::{self, History, Session},
     lifecycle::{self, Forge},
-    paths, store, unit,
+    paths, store, unit, update,
 };
 
 #[derive(Parser)]
@@ -98,6 +99,29 @@ enum ConfigAction {
 enum ModelAction {
     /// List configured models and whether their files are installed
     List,
+    /// Download the pinned file, resuming if it was interrupted
+    Install {
+        /// Model id or alias
+        model: String,
+    },
+    /// See whether newer files exist; changes nothing
+    Check {
+        /// Model id or alias [default: every model]
+        model: Option<String>,
+    },
+    /// Install the newest file and use it from the next start on
+    Update {
+        /// Model id or alias
+        model: String,
+        /// Do not ask before downloading
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Go back to the version used before the last update
+    Rollback {
+        /// Model id or alias
+        model: String,
+    },
     /// Bring a file already on this machine into the store, after verifying it
     Adopt {
         /// Model id or alias
@@ -326,6 +350,107 @@ fn run(cli: Cli) -> Result<()> {
             print(
                 format!("{id} {text}: {}", place.display()),
                 json!({"model": id, "file": place, "changed": changed}),
+            );
+        }
+        Action::Models {
+            action: ModelAction::Install { model },
+        } => {
+            let cfg = Config::read(&path)?;
+            let (id, m) = cfg.model(&model)?;
+            let (file, changed) = update::install(&cfg, &m.source)?;
+            let text = if changed {
+                "is installed"
+            } else {
+                "was already installed"
+            };
+            print(
+                format!("{id} {text}: {}", file.display()),
+                json!({"model": id, "file": file, "changed": changed}),
+            );
+        }
+        Action::Models {
+            action: ModelAction::Check { model },
+        } => {
+            let cfg = Config::read(&path)?;
+            let chosen = match &model {
+                Some(name) => vec![cfg.model(name)?],
+                None => cfg.models.iter().map(|(id, m)| (id.as_str(), m)).collect(),
+            };
+            let mut lines = vec![];
+            let mut rows = vec![];
+            for (id, m) in chosen {
+                // One unreachable repository must not hide the others.
+                match update::latest(&m.source) {
+                    Ok(new) if new.sha256 == m.source.sha256 => {
+                        lines.push(format!("{id}: up to date"));
+                        rows.push(json!({"model": id, "update": null}));
+                    }
+                    Ok(new) => {
+                        lines.push(format!(
+                            "{id}: a new file is available, {}",
+                            update::gib(new.bytes)
+                        ));
+                        rows.push(json!({"model": id, "update": new}));
+                    }
+                    Err(e) => {
+                        lines.push(format!("{id}: could not check: {e:#}"));
+                        rows.push(json!({"model": id, "error": format!("{e:#}")}));
+                    }
+                }
+            }
+            print(lines.join("\n"), json!(rows));
+        }
+        Action::Models {
+            action: ModelAction::Update { model, yes },
+        } => {
+            let cfg = Config::read(&path)?;
+            let (id, m) = cfg.model(&model)?;
+            let new = update::latest(&m.source)?;
+            if new.sha256 == m.source.sha256 {
+                print(
+                    format!("{id} is up to date"),
+                    json!({"model": id, "changed": false}),
+                );
+                return Ok(());
+            }
+            if !yes && cfg.installed(&new)?.is_none() {
+                ensure!(
+                    std::io::stdin().is_terminal() && !cli.json,
+                    "{id}: {} to download; add --yes to accept",
+                    update::gib(new.bytes)
+                );
+                eprint!(
+                    "{id}: download {} from {}? [y/N] ",
+                    update::gib(new.bytes),
+                    new.repo
+                );
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                ensure!(
+                    answer.trim().eq_ignore_ascii_case("y"),
+                    "nothing was changed"
+                );
+            }
+            update::advance(&cfg, &path, id, &new)?;
+            print(
+                format!(
+                    "{id} was updated; the next start uses it. To return: forge models rollback {id}"
+                ),
+                json!({"model": id, "changed": true, "source": new}),
+            );
+        }
+        Action::Models {
+            action: ModelAction::Rollback { model },
+        } => {
+            let cfg = Config::read(&path)?;
+            let (id, _) = cfg.model(&model)?;
+            let old = update::rollback(&cfg, &path, id)?;
+            print(
+                format!(
+                    "{id} is back to revision {}; the next start uses it",
+                    &old.revision[..12]
+                ),
+                json!({"model": id, "source": old}),
             );
         }
         Action::Models {

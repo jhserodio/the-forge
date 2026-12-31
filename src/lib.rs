@@ -7,3 +7,4 @@ pub mod lifecycle;
 pub mod paths;
 pub mod store;
 pub mod unit;
+pub mod update;
