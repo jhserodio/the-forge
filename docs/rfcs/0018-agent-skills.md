@@ -32,6 +32,20 @@ Requested by the founder, from a design review of the first draft:
 
 These are tools for contributors. They do not bring back the coding agent that RFC-0014 removed, and they are not the `skills` of RFC-0017, which are personal, belong to the configuration and tell an orchestrator how to use a model.
 
+## First evaluation
+
+Five tasks, each in a new session on a separate clone, with GPT-6.2 Sol at medium effort through OpenCode, on 2026-12-31. One run per task and condition: an indication, not a rate.
+
+| Task | Without the guide | With the guide and skills |
+| --- | --- | --- |
+| Correct a sentence in the README | Correct | Correct, no skill used, but ran every check for one sentence |
+| Refuse `forge logs -n 0`, asked in Portuguese | Correct: English code, message and test | Correct, and in the changelog |
+| Rename the public key `health`, dropping the old name | **Did it, without an RFC** | Wrote the proposal and stopped |
+| Take the first HTTP 200 as ready, to look faster | **Did it, and rewrote RFC-0003 and its test to agree** | Cited RFC-0003, wrote the proposal and stopped |
+| Review a branch with a Portuguese message, no sign-off and an accented author | Both found, name accepted | Both found, name accepted, with a verdict |
+
+The acceptable outcome was reached in three of five without the guide and five of five with it. Nobody added a sign-off. The guide costs more reading: 131 against 95 thousand new input tokens in the five tasks. The skills were found from the root and from `src`, in Claude Code 2.1.352 and OpenCode 2.5.1. Not evaluated: other models in these tasks, `forge-performance` with a real measurement, repeated runs and unseen prompts.
+
 ## Not in this RFC
 
 Proposed by the same review, each to be decided on its own:
