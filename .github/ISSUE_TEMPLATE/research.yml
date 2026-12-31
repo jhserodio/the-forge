@@ -1,0 +1,22 @@
+name: Research
+description: Investigate alternatives or run experiments
+labels: ["research"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Question to answer
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
