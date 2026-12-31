@@ -13,7 +13,7 @@ The Forge does four things:
 3. **Record** what ran, when, with which configuration, and how it ended.
 4. **Monitor** the active model and the machine it runs on.
 
-One model runs at a time: when one enters, the other leaves. There is also a [coding agent](crates/forge-agent/README.md) that uses the active model. See [the vision](docs/product/vision.md).
+One model runs at a time: when one enters, the other leaves. Coding tools such as OpenCode talk to the active model through its local address. See [the vision](docs/product/vision.md).
 
 ## Quick start
 

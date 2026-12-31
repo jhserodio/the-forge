@@ -117,13 +117,8 @@ fn every_file_goes_to_its_place() {
 }
 
 #[test]
-fn chats_are_only_for_language_models() {
+fn opencode_is_only_told_about_language_models() {
     let m = studio();
     let entry = m.ok(&["opencode", "config"]);
     assert!(entry.contains("model-one") && !entry.contains("artist"));
-    m.write("code/a.rs", "x\n");
-    m.ok(&["start", "art"]);
-    let dir = m.path("code").display().to_string();
-    let error = m.fails(&["agent", "ask", "why?", "-f", "a.rs", "--workspace", &dir]);
-    assert!(error.contains("not a language model"), "{error}");
 }

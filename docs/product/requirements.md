@@ -14,4 +14,3 @@ Initial requirements. Design details belong in RFCs.
 | R8 | Expose endpoints on the loopback interface by default. |
 | R9 | Verify the integrity of downloaded model files. |
 | R10 | Never record prompts, responses or secrets in history by default. |
-| R11 | Let the active model read chosen code and propose changes that only a person can apply. |

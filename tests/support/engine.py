@@ -2,7 +2,7 @@
 """Simulated inference engine: `engine serve FILE --alias NAME --port N`.
 
 Files in HOME change its behaviour: `crash-<alias>` makes it exit while starting,
-`busy` holds a request open until the file is removed, `answer` is what the model says.
+`busy` holds a request open until the file is removed.
 """
 import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,10 +56,6 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(size) or b"{}")
         with open(f"{home}/engine-calls", "a") as f:
             f.write(f"{alias} {self.path} {json.dumps(body)}\n")
-        if self.path == "/v1/chat/completions":
-            text = open(f"{home}/answer").read()
-            choice = {"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
-            return self.answer(200, {"choices": [choice], "usage": {"prompt_tokens": 9, "completion_tokens": 2}})
         if self.path == "/pause":
             state["paused"] = True
             return self.answer(200, {"unload": "busy" if busy() else "unloaded"})

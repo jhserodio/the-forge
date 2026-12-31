@@ -1,7 +1,7 @@
 # RFC-0010: Coding agent on the active model
 
 ## Metadata
-- Status: Implemented
+- Status: Withdrawn by [RFC-0014](0014-focus.md)
 - Created: 2026-12-31
 - Related: RFC-0003, RFC-0005
 

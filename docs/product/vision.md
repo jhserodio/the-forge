@@ -5,16 +5,15 @@ People who run models locally juggle long command lines, several backends and on
 ## Principles
 
 - **Local first.** Core operation needs no cloud service.
-- **Focus.** Install, control and monitor. Everything else is optional, and the core never depends on it.
+- **Focus.** Install, control and monitor. Using the models is up to other tools.
 - **One at a time.** One GPU, one active model. The Forge switches when told to and never decides a switch.
-- **A person decides.** The agent only proposes changes to code.
 - **Backend neutral.** Different inference engines sit behind the same commands.
 - **Explicit.** What will run is visible before it runs.
 
 ## Non-goals
 
-Chat interfaces, voice control, arranging terminals, model training and benchmarking.
+Chat interfaces, coding agents, voice control, arranging terminals, model training and benchmarking.
 
-## Around the core
+## Tried and removed
 
-The coding agent ([RFC-0010](../rfcs/0010-coding-agent.md)) and servers for art and audio ([RFC-0012](../rfcs/0012-art-and-audio.md)). Voice control and the Herdr integration were built and removed; [RFC-0014](../rfcs/0014-focus.md) says why.
+A coding agent, voice control and a Herdr integration were built and removed on 2026-12-31; [RFC-0014](../rfcs/0014-focus.md) says why.
