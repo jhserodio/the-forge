@@ -8,6 +8,7 @@ pub mod lifecycle;
 pub mod monitor;
 pub mod opencode;
 pub mod paths;
+pub mod picture;
 pub mod store;
 pub mod unit;
 pub mod update;
