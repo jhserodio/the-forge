@@ -1,7 +1,7 @@
 # RFC-0011: Voice control: "Forge on Fire"
 
 ## Metadata
-- Status: Planned
+- Status: Implemented
 - Created: 2026-12-31
 - Related: RFC-0003, RFC-0007
 
@@ -19,7 +19,22 @@ Say "Forge on Fire" and a command, in Portuguese or English, to operate The Forg
 
 ## Tasks
 
-- [ ] Phrase and command recognition, with tests for both languages.
-- [ ] Audio segmentation and the recorder and transcriber pipeline, with simulated programs.
-- [ ] Install a transcriber and its model. **Download: needs the founder's confirmation.**
-- [ ] Try it with a real microphone.
+- [x] Phrase and command recognition, with tests for both languages.
+- [x] Audio segmentation and the recorder and transcriber pipeline, with simulated programs.
+- [x] Install a transcriber and its model.
+- [x] Try it with real sound, transcriber and model, through a virtual microphone.
+- [ ] Try it with a person speaking: `forge voice listen --show`.
+
+## Implementation record
+
+`src/voice.rs`, `tests/voice.rs`, the `[voice]` section of the configuration and two checks in `forge doctor`.
+
+- Transcriber: whisper.cpp 1.9.6 with `large-v3-turbo-q5_0` (574 MB, SHA-256 `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`), installed by the founder. Any program that prints the text of a WAV file works.
+- **Fix the language.** Detecting it took each sentence from 1.9 s to between 7 and 11 s. With the language fixed to Portuguese, English commands are still transcribed correctly.
+- The wake phrase is given to the transcriber as a hint. White noise, silence, clicks and unrelated sentences in both languages did not make it appear.
+- A voice command runs the same code as the typed one, without `--force`, so running requests are waited for.
+- When in doubt it does nothing: negations, unknown models, and "stop" followed by anything else are refused.
+- The command may come after a pause: "Forge on Fire" is answered with "Yes?" and the next sentence is the command.
+- Utterances longer than 10 seconds are dropped without being transcribed, and a constant noise is learned as the room.
+- Verified on 2026-12-31 with synthetic speech in a virtual microphone and model 04 on the GPU: an unrelated sentence was ignored; "start model four" was ready 26.5 s after the sentence began, 22 s of them loading; status answered in 4 s and stop in 6 s. No sound file was left behind.
+- The replies are text. Spoken replies are not part of this RFC.

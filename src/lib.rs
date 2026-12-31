@@ -12,3 +12,4 @@ pub mod paths;
 pub mod store;
 pub mod unit;
 pub mod update;
+pub mod voice;

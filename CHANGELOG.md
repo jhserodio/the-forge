@@ -14,3 +14,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge dashboard`: live terminal screen with keys to operate the models (RFC-0008).
 - `forge herdr open`, dashboard reports to Herdr, and `forge opencode config` (RFC-0009).
 - `forge agent`: ask, review and propose changes with the active model (RFC-0010).
+- `forge voice`: operate The Forge by saying "Forge on Fire" and a command (RFC-0011).

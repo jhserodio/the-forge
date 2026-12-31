@@ -70,6 +70,26 @@ pub fn run(cfg: &Config, path: &Path) -> Vec<Check> {
             },
         ));
     }
+    if let Some(voice) = &cfg.voice {
+        for (name, command) in [
+            ("recorder", &voice.recorder),
+            ("transcriber", &voice.transcriber),
+        ] {
+            // Also the files it is given, such as the speech model.
+            let missing = command
+                .iter()
+                .enumerate()
+                .find(|(i, part)| match i {
+                    0 => paths::program(Path::new(part)).is_none(),
+                    _ => part.starts_with('/') && !Path::new(part).exists(),
+                })
+                .map(|(_, part)| format!("{part} is missing"));
+            checks.push(Check::new(
+                format!("voice {name}"),
+                missing.map_or_else(|| Ok(command[0].clone()), Err),
+            ));
+        }
+    }
     checks.push(Check::new(
         "gpu",
         output(

@@ -6,6 +6,10 @@ default_model = "04"
 # state = "~/.local/state/the-forge"
 # gpu_lock = "~/.local/state/the-forge/gpu.lock"
 
+# Voice control. Fix the language: detecting it makes every sentence take seconds longer.
+# [voice]
+# transcriber = ["~/src/whisper.cpp/build/bin/whisper-cli", "-m", "~/src/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin", "-l", "pt", "-ac", "512", "-bs", "1", "-bo", "1", "-t", "8", "-nt", "-np", "--prompt", "Forge on Fire.", "-f", "{audio}"]
+
 [backends.basalt]
 kind = "basalt"
 program = "basalt" # a name found in PATH, or a path such as ~/src/basalt/bin/basalt
