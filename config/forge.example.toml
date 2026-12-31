@@ -4,12 +4,14 @@ default_model = "04"
 # [paths]
 # store = "~/.local/share/the-forge/models"
 # state = "~/.local/state/the-forge"
+# gpu_lock = "~/.local/state/the-forge/gpu.lock"
 
 [backends.basalt]
 kind = "basalt"
 program = "basalt" # a name found in PATH, or a path such as ~/src/basalt/bin/basalt
 port = 8080
 startup_timeout_seconds = 300
+drain_timeout_seconds = 120 # how long stop and switch wait for running requests
 
 [models.04]
 backend = "basalt"

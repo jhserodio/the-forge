@@ -14,11 +14,45 @@ pub const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f
 
 pub struct Machine {
     root: TempDir,
+    pub port: u16,
+}
+/// Never leave a simulated service behind, even when an assertion fails.
+impl Drop for Machine {
+    fn drop(&mut self) {
+        if self.path("unit.json").exists() {
+            let _ = self.run(&["stop", "--force"]);
+        }
+    }
+}
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 impl Machine {
+    /// Configured, with both models installed and simulated services.
+    pub fn ready() -> Self {
+        let m = Self::new();
+        m.configure();
+        m.install("one");
+        m.install("two");
+        m.copy("basalt", include_str!("engine.py"));
+        for name in ["systemd-run", "systemctl", "journalctl"] {
+            m.copy(name, include_str!("systemd.py"));
+        }
+        m
+    }
+    fn copy(&self, name: &str, text: &str) {
+        let file = format!("bin/{name}");
+        self.write(&file, text);
+        fs::set_permissions(self.path(file), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     pub fn new() -> Self {
         let m = Self {
             root: TempDir::new().unwrap(),
+            port: free_port(),
         };
         fs::create_dir_all(m.path("bin")).unwrap();
         fs::create_dir_all(m.path("run")).unwrap();
@@ -37,9 +71,7 @@ impl Machine {
     }
     /// Put a simulated program in PATH.
     pub fn program(&self, name: &str, script: &str) {
-        let file = format!("bin/{name}");
-        self.write(&file, &format!("#!/bin/sh\n{script}\n"));
-        fs::set_permissions(self.path(file), fs::Permissions::from_mode(0o755)).unwrap();
+        self.copy(name, &format!("#!/bin/sh\n{script}\n"));
     }
     pub fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_forge"));
@@ -95,7 +127,8 @@ impl Machine {
         self.write(
             Self::CONFIG,
             &format!(
-                "default_model = \"one\"\n[backends.basalt]\nkind = \"basalt\"\nprogram = \"basalt\"\nport = 18080\nstartup_timeout_seconds = 5\n{}{}",
+                "default_model = \"one\"\n[backends.basalt]\nkind = \"basalt\"\nprogram = \"basalt\"\nport = {}\nstartup_timeout_seconds = 20\ndrain_timeout_seconds = 1\n{}{}",
+                self.port,
                 model("one"),
                 model("two")
             ),

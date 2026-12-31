@@ -6,3 +6,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 - Project foundation: license, governance and contribution documentation.
 - `forge init`, `config`, `doctor` and `models list`, with JSON output (RFC-0002).
+- `forge start`, `stop`, `sleep`, `wake`, `status` and `logs`; one active model at a time (RFC-0003).

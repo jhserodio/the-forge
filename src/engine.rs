@@ -1,0 +1,104 @@
+//! The HTTP side of a running engine.
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub struct Engine {
+    base: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Health {
+    /// Nothing answers yet.
+    Down,
+    /// Answering, still loading; percent when the engine reports it.
+    Loading(Option<f64>),
+    Ready,
+}
+
+impl Engine {
+    pub fn new(port: u16) -> Self {
+        Self {
+            base: format!("http://127.0.0.1:{port}"),
+        }
+    }
+    pub fn endpoint(&self) -> String {
+        format!("{}/v1", self.base)
+    }
+    fn agent(seconds: u64) -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .redirects(0)
+            .try_proxy_from_env(false)
+            .timeout(Duration::from_secs(seconds))
+            .build()
+    }
+    pub fn get(&self, path: &str) -> Result<Value> {
+        Ok(Self::agent(2)
+            .get(&format!("{}{path}", self.base))
+            .call()?
+            .into_json()?)
+    }
+    /// The status code and body, whether or not the engine accepted.
+    fn post(&self, path: &str, body: Value, seconds: u64) -> Result<(u16, Value)> {
+        let sent = Self::agent(seconds)
+            .post(&format!("{}{path}", self.base))
+            .send_json(body);
+        let response = match sent {
+            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+            Err(e) => return Err(e).with_context(|| format!("engine {path}")),
+        };
+        let status = response.status();
+        Ok((status, response.into_json().unwrap_or(Value::Null)))
+    }
+    pub fn health(&self) -> Health {
+        let sent = Self::agent(2).get(&format!("{}/health", self.base)).call();
+        let (accepted, response) = match sent {
+            Ok(r) => (true, r),
+            Err(ureq::Error::Status(_, r)) => (false, r),
+            Err(_) => return Health::Down,
+        };
+        let body: Value = response.into_json().unwrap_or(Value::Null);
+        // Basalt answers 200 with `loaded: false` for a moment before it begins to load.
+        if accepted && body["loaded"] != false {
+            Health::Ready
+        } else {
+            Health::Loading(body["percent"].as_f64())
+        }
+    }
+    /// Whether the engine answers for this model, not just any model.
+    pub fn serves(&self, alias: &str) -> bool {
+        self.get("/v1/models").is_ok_and(|v| {
+            v["data"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|r| r["id"] == alias))
+        })
+    }
+    pub fn asleep(&self) -> bool {
+        self.get("/v1/status")
+            .is_ok_and(|v| v["external_sleep"] == true)
+    }
+    /// Refuse new requests and unload once the running ones finish.
+    /// `false` means requests are still running.
+    pub fn drain(&self) -> Result<bool> {
+        let (_, body) = self.post("/pause", json!({"unload": true}), 60)?;
+        Ok(body["unload"] != "busy")
+    }
+    pub fn sleep(&self) -> Result<()> {
+        self.control("/sleep", "asleep")
+    }
+    /// Take requests again, reloading the model if needed.
+    pub fn wake(&self) -> Result<()> {
+        self.control("/wake", "awake")
+    }
+    fn control(&self, path: &str, expected: &str) -> Result<()> {
+        let (code, body) = self.post(path, json!({}), 300)?;
+        if code == 200 && body["status"] == expected {
+            return Ok(());
+        }
+        let why = ["reason", "error", "status"]
+            .iter()
+            .find_map(|k| body[k].as_str())
+            .unwrap_or("no reason given");
+        bail!("the engine refused {path} (HTTP {code}): {why}")
+    }
+}

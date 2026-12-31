@@ -1,8 +1,8 @@
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode};
-use the_forge::{config, config::Config, doctor, paths};
+use the_forge::{config, config::Config, doctor, engine::Health, lifecycle::Forge, paths, unit};
 
 #[derive(Parser)]
 #[command(
@@ -26,6 +26,36 @@ enum Action {
     Init,
     /// Check the configuration, programs, model files, GPU and service manager
     Doctor,
+    /// Make a model the active one; the model that was running leaves first
+    Start {
+        /// Model id or alias [default: default_model]
+        model: Option<String>,
+        /// Interrupt running requests instead of waiting for them
+        #[arg(long)]
+        force: bool,
+        /// Print the command that would run and change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Stop the active model
+    Stop {
+        /// Interrupt running requests instead of waiting for them
+        #[arg(long)]
+        force: bool,
+    },
+    /// Free the GPU but keep the model and its conversations in RAM
+    Sleep,
+    /// Bring a sleeping model back to the GPU
+    Wake,
+    /// Show the active model
+    Status,
+    /// Show the engine's log
+    Logs {
+        #[arg(long, short)]
+        follow: bool,
+        #[arg(long, short = 'n', default_value_t = 80)]
+        lines: usize,
+    },
     /// Inspect the configuration
     Config {
         #[command(subcommand)]
@@ -116,6 +146,80 @@ fn run(cli: Cli) -> Result<()> {
                     bail!("{failed} of {} checks failed", checks.len());
                 }
             }
+        }
+        Action::Start {
+            model,
+            force,
+            dry_run,
+        } => {
+            let forge = Forge::new(Config::read(&path)?);
+            let name = model.unwrap_or_else(|| forge.cfg.default_model.clone());
+            if dry_run {
+                let command = forge.command(forge.cfg.model(&name)?.1)?;
+                print(command.join(" "), json!({"command": command}));
+                return Ok(());
+            }
+            let s = forge.start(&name, force)?;
+            let mut text = if s.changed {
+                format!("{} is ready at {} ({}s)", s.model, s.endpoint, s.seconds)
+            } else {
+                format!("{} was already running at {}", s.model, s.endpoint)
+            };
+            if let Some(old) = &s.replaced {
+                text += &format!("; {old} was stopped");
+            }
+            print(text, json!(s));
+        }
+        Action::Stop { force } => {
+            let stopped = Forge::new(Config::read(&path)?).stop(force)?;
+            let text = match &stopped {
+                Some(model) => format!("{model} was stopped"),
+                None => "Nothing was running".into(),
+            };
+            print(text, json!({"stopped": stopped}));
+        }
+        Action::Sleep => {
+            let a = Forge::new(Config::read(&path)?).sleep()?;
+            print(
+                format!("{} is asleep; the GPU is free", a.model),
+                json!({"model": a.model, "asleep": true}),
+            );
+        }
+        Action::Wake => {
+            let a = Forge::new(Config::read(&path)?).wake()?;
+            print(
+                format!("{} is awake", a.model),
+                json!({"model": a.model, "asleep": false}),
+            );
+        }
+        Action::Status => {
+            let forge = Forge::new(Config::read(&path)?);
+            let Some(a) = forge.active()? else {
+                print("Nothing is running".into(), json!({"active": null}));
+                return Ok(());
+            };
+            let engine = Forge::engine(&a);
+            let state = match engine.health() {
+                Health::Ready if engine.asleep() => "asleep",
+                Health::Ready => "ready",
+                Health::Loading(_) => "loading",
+                Health::Down => "not answering",
+            };
+            print(
+                format!(
+                    "{} ({}) is {state} at {}",
+                    a.model,
+                    a.alias,
+                    engine.endpoint()
+                ),
+                json!({"active": a, "state": state, "endpoint": engine.endpoint()}),
+            );
+        }
+        Action::Logs { follow, lines } => {
+            ensure!(
+                unit::journal(lines, follow).status()?.success(),
+                "journalctl failed"
+            );
         }
         Action::Models {
             action: ModelAction::List,

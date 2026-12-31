@@ -8,7 +8,7 @@ Proposals for substantial changes, and the record of what was done. Copy [TEMPLA
 | --- | --- | --- |
 | [0001](0001-project-governance-and-contribution-process.md) | Project governance and contribution process | Accepted |
 | [0002](0002-cli-and-configuration.md) | Command-line tool and TOML configuration | Implemented |
-| [0003](0003-model-lifecycle.md) | Model lifecycle | In progress |
+| [0003](0003-model-lifecycle.md) | Model lifecycle | Implemented |
 | [0004](0004-session-history.md) | Session history | Planned |
 | [0005](0005-independent-storage.md) | Storage and GPU lock independent of the benchmark repository | Planned |
 | [0006](0006-model-updates.md) | Model updates and rollback | Planned |

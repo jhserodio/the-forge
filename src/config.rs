@@ -26,6 +26,7 @@ pub struct Config {
 pub struct Paths {
     store: Option<PathBuf>,
     state: Option<PathBuf>,
+    gpu_lock: Option<PathBuf>,
 }
 
 /// How The Forge talks to an engine.
@@ -43,9 +44,15 @@ pub struct Backend {
     pub port: u16,
     #[serde(default = "startup_timeout")]
     pub startup_timeout_seconds: u64,
+    /// How long `stop` and a switch wait for running requests.
+    #[serde(default = "drain_timeout")]
+    pub drain_timeout_seconds: u64,
 }
 fn startup_timeout() -> u64 {
     300
+}
+fn drain_timeout() -> u64 {
+    120
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -127,9 +134,13 @@ impl Config {
         Self::parse(&text).with_context(|| path.display().to_string())
     }
     fn validate(&mut self) -> Result<()> {
-        for dir in [&mut self.paths.store, &mut self.paths.state]
-            .into_iter()
-            .flatten()
+        for dir in [
+            &mut self.paths.store,
+            &mut self.paths.state,
+            &mut self.paths.gpu_lock,
+        ]
+        .into_iter()
+        .flatten()
         {
             *dir = paths::expand(dir)?;
         }
@@ -184,6 +195,13 @@ impl Config {
     }
     pub fn state(&self) -> Result<PathBuf> {
         self.paths.state.clone().map_or_else(paths::state_dir, Ok)
+    }
+    /// Whoever holds this file's lock owns the GPU.
+    pub fn gpu_lock(&self) -> Result<PathBuf> {
+        self.paths
+            .gpu_lock
+            .clone()
+            .map_or_else(|| Ok(self.state()?.join("gpu.lock")), Ok)
     }
     /// Files are stored by digest, so two revisions never overwrite each other.
     pub fn destination(&self, source: &Source) -> Result<PathBuf> {

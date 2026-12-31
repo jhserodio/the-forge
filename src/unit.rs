@@ -1,0 +1,96 @@
+//! The one systemd user service that runs whichever model is active.
+use anyhow::{Context, Result, ensure};
+use std::process::{Command, Output};
+
+/// A single unit name is what makes two models at once impossible.
+pub const NAME: &str = "the-forge.service";
+
+#[derive(Debug, Clone, Default)]
+pub struct Unit {
+    /// `active`, `activating`, `deactivating`, `inactive` or `failed`.
+    pub state: String,
+    /// Identifies this particular run.
+    pub invocation: String,
+    pub pid: u32,
+}
+impl Unit {
+    pub fn running(&self) -> bool {
+        matches!(
+            self.state.as_str(),
+            "active" | "activating" | "deactivating" | "reloading"
+        )
+    }
+}
+
+fn check(out: Output, what: &str) -> Result<String> {
+    ensure!(
+        out.status.success(),
+        "{what}: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+fn systemctl(args: &[&str]) -> Result<String> {
+    let out = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .output()
+        .context("systemctl")?;
+    check(out, "systemd user session")
+}
+
+pub fn read() -> Result<Unit> {
+    let text = systemctl(&["show", "--property=ActiveState,InvocationID,MainPID", NAME])?;
+    let mut unit = Unit::default();
+    for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
+        match key {
+            "ActiveState" => unit.state = value.into(),
+            "InvocationID" => unit.invocation = value.into(),
+            "MainPID" => unit.pid = value.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    ensure!(
+        !unit.state.is_empty(),
+        "systemd did not report the service state"
+    );
+    Ok(unit)
+}
+
+pub fn stop() -> Result<()> {
+    if read()?.running() {
+        systemctl(&["stop", NAME])?;
+    }
+    Ok(())
+}
+
+/// Run `command` as the service. It keeps running after the terminal closes.
+pub fn run(description: &str, command: &[String]) -> Result<()> {
+    let out = Command::new("systemd-run")
+        .args(["--user", "--quiet", "--collect", "--service-type=exec"])
+        .arg(format!("--unit={NAME}"))
+        .arg(format!("--description={description}"))
+        .arg("--property=TimeoutStopSec=60")
+        .arg("--")
+        .args(command)
+        .output()
+        .context("systemd-run")?;
+    check(out, "systemd-run").map(drop)
+}
+
+pub fn journal(lines: usize, follow: bool) -> Command {
+    let mut c = Command::new("journalctl");
+    c.args(["--user", "--no-pager", "--output=cat", "--unit", NAME])
+        .arg(format!("--lines={lines}"));
+    if follow {
+        c.arg("--follow");
+    }
+    c
+}
+/// The last log lines, to explain a failure.
+pub fn tail(lines: usize) -> String {
+    journal(lines, false)
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
