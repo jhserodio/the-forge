@@ -1,6 +1,7 @@
 //! `forge dashboard`: the active model and the machine, live, with keys to operate them.
 use crate::{
     config::Config,
+    herdr::{self, Reporter},
     lifecycle::{Forge, local_time},
     monitor::{self, GIB, Monitor, Snapshot, State, duration, usage},
     unit,
@@ -110,6 +111,28 @@ impl App {
             return Step::Nothing;
         }
         step
+    }
+    /// What Herdr should show for this pane, once there is something to say.
+    fn report(&self) -> Option<(herdr::State, String)> {
+        use herdr::State::{Blocked, Idle, Working};
+        if let Some((what, _)) = &self.busy {
+            return Some((Working, format!("forge {what}")));
+        }
+        if let Some((false, text)) = &self.result {
+            return Some((Blocked, text.clone()));
+        }
+        if let Some(e) = &self.view.error {
+            return Some((Blocked, e.clone()));
+        }
+        let Some(m) = &self.view.snapshot.as_ref()?.active else {
+            return Some((Idle, "nothing is running".into()));
+        };
+        let state = match m.state {
+            State::Loading | State::Reading | State::Writing => Working,
+            State::Idle | State::Asleep => Idle,
+            State::NotAnswering => Blocked,
+        };
+        Some((state, format!("{} is {}", m.id, m.state.text())))
     }
     pub fn started(&mut self, args: &[String]) {
         self.busy = Some((args.join(" "), Instant::now()));
@@ -534,6 +557,7 @@ fn operate(
 ) -> Result<()> {
     let mut app = App::default();
     let mut operation: Option<Operation> = None;
+    let mut reporter = Reporter::new();
     loop {
         while let Ok(view) = views.try_recv() {
             app.update(view);
@@ -545,6 +569,9 @@ fn operate(
             operation = None;
         }
         terminal.draw(|f| draw(f, &app))?;
+        if let Some((state, message)) = app.report() {
+            reporter.report(state, &message);
+        }
         if !event::poll(Duration::from_millis(200))? {
             continue;
         }
@@ -764,6 +791,27 @@ mod tests {
         let s = screen(&a, 80, 24);
         has(&s, &["one did not start: it exited:"]);
         assert!(!s.contains("long log"));
+    }
+    #[test]
+    fn herdr_hears_what_matters() {
+        use herdr::State::{Blocked, Idle, Working};
+        assert!(App::default().report().is_none(), "nothing is known yet");
+        let said = |a: &App| a.report().unwrap();
+        assert_eq!(said(&app(None)).0, Idle);
+        for (state, expected) in [
+            (State::Loading, Working),
+            (State::Writing, Working),
+            (State::Idle, Idle),
+            (State::Asleep, Idle),
+            (State::NotAnswering, Blocked),
+        ] {
+            assert_eq!(said(&app(Some(model(state)))).0, expected);
+        }
+        let mut a = app(Some(model(State::Idle)));
+        a.started(&["stop".into()]);
+        assert_eq!(said(&a), (Working, "forge stop".into()));
+        a.finished(false, "error: it is still answering");
+        assert_eq!(said(&a), (Blocked, "it is still answering".into()));
     }
     #[test]
     fn the_log_shows_its_end_without_colour_codes() {

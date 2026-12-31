@@ -6,11 +6,11 @@ use std::{path::PathBuf, process::ExitCode};
 use the_forge::{
     config,
     config::Config,
-    dashboard, doctor,
+    dashboard, doctor, herdr,
     history::{self, History, Session},
     lifecycle::{self, Forge},
     monitor::{self, Monitor},
-    paths, store, unit, update,
+    opencode, paths, store, unit, update,
 };
 
 #[derive(Parser)]
@@ -60,6 +60,16 @@ enum Action {
     Status,
     /// Live screen with the model, the machine and keys to operate them
     Dashboard,
+    /// Work with Herdr, which arranges the terminals and orchestrates the models
+    Herdr {
+        #[command(subcommand)]
+        action: HerdrAction,
+    },
+    /// Use the models from OpenCode
+    Opencode {
+        #[command(subcommand)]
+        action: OpencodeAction,
+    },
     /// Show the engine's log
     Logs {
         #[arg(long, short)]
@@ -88,6 +98,23 @@ enum Action {
     Models {
         #[command(subcommand)]
         action: ModelAction,
+    },
+}
+#[derive(Subcommand)]
+enum HerdrAction {
+    /// Open a workspace with OpenCode and the dashboard side by side
+    Open {
+        /// Project directory [default: the current one]
+        dir: Option<PathBuf>,
+    },
+}
+#[derive(Subcommand)]
+enum OpencodeAction {
+    /// Print the provider entry for OpenCode
+    Config {
+        /// Save it to ~/.config/opencode/opencode.json, keeping everything else
+        #[arg(long)]
+        write: bool,
     },
 }
 #[derive(Subcommand)]
@@ -292,6 +319,42 @@ fn run(cli: Cli) -> Result<()> {
             print(monitor::text(&s), json!(s));
         }
         Action::Dashboard => dashboard::run(path)?,
+        Action::Herdr {
+            action: HerdrAction::Open { dir },
+        } => {
+            // Explain a bad configuration here, not inside the new pane.
+            Config::read(&path)?;
+            let dir = dir.map_or_else(std::env::current_dir, Ok)?;
+            let opened = herdr::open(&std::path::absolute(&path)?, &dir)?;
+            let coding = if opened.opencode {
+                "OpenCode"
+            } else {
+                "a shell, because OpenCode is not in PATH,"
+            };
+            print(
+                format!(
+                    "Opened workspace {} with {coding} and the dashboard",
+                    opened.workspace
+                ),
+                json!(opened),
+            );
+        }
+        Action::Opencode {
+            action: OpencodeAction::Config { write },
+        } => {
+            let cfg = Config::read(&path)?;
+            if write {
+                let (file, changed) = opencode::write(&cfg)?;
+                let text = if changed { "Saved" } else { "Already in" };
+                print(
+                    format!("{text} {}", file.display()),
+                    json!({"file": file, "changed": changed}),
+                );
+            } else {
+                // The same document either way: it is meant to be pasted.
+                println!("{}", serde_json::to_string_pretty(&opencode::entry(&cfg))?);
+            }
+        }
         Action::History { lines, model } => {
             let forge = Forge::new(Config::read(&path)?);
             // Without systemd the past is still readable.

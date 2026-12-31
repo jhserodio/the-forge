@@ -1,7 +1,8 @@
 //! Where The Forge keeps its files, following the XDG base directories.
 use anyhow::{Context, Result, ensure};
 use std::{
-    env,
+    env, fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -19,8 +20,12 @@ fn xdg(variable: &str, fallback: &str) -> Result<PathBuf> {
     }
 }
 
+/// Where every program keeps its configuration.
+pub fn config_home() -> Result<PathBuf> {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
 pub fn config_file() -> Result<PathBuf> {
-    Ok(xdg("XDG_CONFIG_HOME", ".config")?.join("the-forge/forge.toml"))
+    Ok(config_home()?.join("the-forge/forge.toml"))
 }
 pub fn data_dir() -> Result<PathBuf> {
     Ok(xdg("XDG_DATA_HOME", ".local/share")?.join("the-forge"))
@@ -56,4 +61,19 @@ pub fn program(name: &Path) -> Option<PathBuf> {
             .find(|p| runnable(p));
     }
     expand(name).ok().filter(|p| runnable(p))
+}
+
+/// Replace a file at once, keeping its permissions.
+pub fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+    // Follow a link, as with a configuration kept in a dotfiles repository.
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let dir = path.parent().context("directory")?;
+    fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    if let Ok(old) = path.metadata() {
+        tmp.as_file().set_permissions(old.permissions())?;
+    }
+    tmp.persist(path)?;
+    Ok(())
 }

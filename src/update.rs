@@ -1,13 +1,14 @@
 //! Download pinned files, find newer ones, and move the pin forwards or back.
 use crate::{
     config::{Config, Source},
+    paths::replace,
     store,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::{
     fs::{self, File},
-    io::{IsTerminal, Write},
+    io::IsTerminal,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -133,20 +134,6 @@ fn previous(cfg: &Config, id: &str) -> Result<Vec<Source>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e.into()),
     }
-}
-/// Replace a file at once, keeping its permissions.
-fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
-    // Follow a link, as with a configuration kept in a dotfiles repository.
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let dir = path.parent().context("directory")?;
-    fs::create_dir_all(dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(bytes)?;
-    if let Ok(old) = path.metadata() {
-        tmp.as_file().set_permissions(old.permissions())?;
-    }
-    tmp.persist(path)?;
-    Ok(())
 }
 /// Rewrite one pin in the TOML and leave everything else, comments included.
 fn repin(config: &Path, id: &str, source: &Source) -> Result<()> {
