@@ -1,0 +1,28 @@
+[package]
+name = "the-forge"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Start, stop, record and monitor local AI models"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/vnator/the-forge"
+publish = false
+
+[lib]
+name = "the_forge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "forge"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+toml = "0.9"
+
+[lints.rust]
+unsafe_code = "forbid"
