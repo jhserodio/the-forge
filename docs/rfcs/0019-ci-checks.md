@@ -1,7 +1,7 @@
 # RFC-0019: Checks of contributions in the CI
 
 ## Metadata
-- Status: Implemented
+- Status: Implemented; first run with Rust 1.89 pending
 - Created: 2026-12-31
 - Related: RFC-0001, RFC-0018
 
@@ -51,5 +51,6 @@ It misses short messages, single words and every other language. That is why it 
 
 - [x] `ci/signoff.sh` and `ci/language.py`, with tests in `tests/ci.rs`.
 - [x] Jobs `minimum-rust` and `contribution`, and pinned actions.
+- [ ] First run of `minimum-rust`: so far, only the lint `clippy::incompatible_msrv` and the versions that the dependencies declare say that 1.89 is enough.
 - [x] Calibration.
 - [x] Contribution guide, testing policy and `AGENTS.md`.

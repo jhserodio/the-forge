@@ -24,3 +24,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - Models have a type: `chat`, `generator` or `orchestrator`. `forge -M MODEL` describes one, or opens an orchestrator (RFC-0017).
 - `skills`: where the instructions for each type and each model are (RFC-0017).
 - `AGENTS.md` and the skills `forge-spec-plan`, `forge-performance` and `forge-review`, for agents that contribute (RFC-0018).
+- The CI checks the sign-off of each commit and the oldest supported Rust, and points out text that may not be in English (RFC-0019).

@@ -25,7 +25,7 @@ Talk to the person in their own language.
 
 ## Before handing over
 
-- Run `make check` and `make test`. Say what failed, what was skipped and what could not be checked here. `make build` makes the release build.
+- Run `make check`, `make test` and `make language`. The last one gives hints about mixed languages: look at each. Say what failed, what was skipped and what could not be checked here. `make build` makes the release build.
 - Update the documents that the change makes wrong, and `CHANGELOG.md` when users will notice it.
 - Branches are `<type>/<issue-id>-<description>`, or `feat/rfc-NNNN-<description>` for an RFC. Commits follow [Conventional Commits](docs/development/commit-conventions.md).
 - **Never add a `Signed-off-by` line for a person.** Each contributor signs their own commits. Disclose substantial AI assistance with a `Co-Authored-By:` trailer or in the pull request.
