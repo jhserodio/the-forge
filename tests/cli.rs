@@ -47,7 +47,7 @@ fn models_list_tells_installed_from_missing() {
     assert!(text.contains("two\tmodel-two\tmissing"), "{text}");
     let rows = m.json(&["models", "list"]);
     assert_eq!(rows[0]["default"], true);
-    assert!(rows[0]["file"].is_string() && rows[1]["file"].is_null());
+    assert!(rows[0]["installed"] == true && rows[1]["installed"] == false);
 }
 
 #[test]

@@ -27,7 +27,7 @@ fn sessions_tell_how_each_model_ended() {
     assert_eq!(outcomes(&m), ["one replaced", "two stopped"]);
     let all = m.json(&["history"]);
     assert_eq!(all[1]["totals"]["output_tokens"], 589);
-    assert_eq!(all[1]["file_sha256"], support::ABC);
+    assert_eq!(all[1]["files"][0], support::ABC);
     assert!(all[1]["ready_at"].as_u64() >= all[1]["started_at"].as_u64());
     let text = m.ok(&["history", "--model", "model-two", "-n", "1"]);
     assert!(text.contains("3 requests, 589 tokens written"), "{text}");

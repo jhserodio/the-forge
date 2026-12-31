@@ -1,0 +1,41 @@
+# ComfyUI, to add to forge.toml. It takes its turn on the GPU like any model:
+# `forge start images` and then open http://127.0.0.1:8188
+[backends.comfyui]
+kind = "command"
+program = "~/src/ComfyUI/.venv/bin/python"
+args = ["main.py", "--listen", "127.0.0.1", "--port", "{port}", "--disable-auto-launch"]
+directory = "~/src/ComfyUI" # the program runs here, and each file below goes inside it
+port = 8188
+startup_timeout_seconds = 120
+drain_timeout_seconds = 600 # how long stop and switch wait for the running job
+health = "/api/system_stats"
+busy = { path = "/api/queue", pointer = "/queue_running/0" } # working while this exists
+
+[models.images]
+backend = "comfyui"
+alias = "flux-2-klein-4b"
+description = "FLUX.2 klein 4B: images"
+
+[[models.images.files]]
+repo = "Comfy-Org/Flux-2-Klein-4B"
+revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965"
+file = "split_files/diffusion_models/flux-2-klein-4b.safetensors"
+bytes = 7751105712
+sha256 = "ec3d4e733a771f61c052fb4856c48b336c55eaf2c65487c2a1faeb9bbda7a343"
+path = "models/diffusion_models/flux-2-klein-4b.safetensors"
+
+[[models.images.files]]
+repo = "Comfy-Org/Flux-2-Klein-4B"
+revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965"
+file = "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors"
+bytes = 3848213998
+sha256 = "3eab03a77adb0ee5304a4e677d5c10ac22f9049c1d7c894adca4f8bb39206ca8"
+path = "models/text_encoders/qwen_3_4b_fp4_flux2.safetensors"
+
+[[models.images.files]]
+repo = "Comfy-Org/Flux-2-Klein-4B"
+revision = "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965"
+file = "split_files/vae/flux2-vae.safetensors"
+bytes = 336211292
+sha256 = "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+path = "models/vae/flux2-vae.safetensors"

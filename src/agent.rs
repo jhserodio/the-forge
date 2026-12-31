@@ -134,6 +134,11 @@ impl Chat for Active {
         let active = Forge::new(Config::read(&self.config)?)
             .active()?
             .context("no model is running; start one with `forge start`")?;
+        ensure!(
+            active.service.is_none(),
+            "{} is active and it is not a language model; start one with `forge start`",
+            active.model
+        );
         let base = format!("http://127.0.0.1:{}", active.port);
         Engine::new(&base, &active.alias)?.complete(operation, system, user)
     }

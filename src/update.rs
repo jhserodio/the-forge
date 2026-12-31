@@ -1,6 +1,6 @@
 //! Download pinned files, find newer ones, and move the pin forwards or back.
 use crate::{
-    config::{Config, Source},
+    config::{Config, Model, Pinned, Source},
     paths::replace,
     store,
 };
@@ -54,6 +54,7 @@ pub fn latest(source: &Source) -> Result<Source> {
         file: source.file.clone(),
         bytes: entry["lfs"]["size"].as_u64().unwrap_or(0),
         sha256: entry["lfs"]["sha256"].as_str().unwrap_or("").into(),
+        path: source.path.clone(),
     };
     found.validate().context("unexpected answer")?;
     Ok(found)
@@ -64,24 +65,24 @@ fn free_space(dir: &Path) -> Result<u64> {
     Ok(s.f_bavail * s.f_frsize)
 }
 
-/// Download the exact file, resuming a partial one. It only appears in the
-/// store after its size and SHA-256 are right. `false` means it was there.
-pub fn install(cfg: &Config, source: &Source) -> Result<(PathBuf, bool)> {
-    if let Some(path) = cfg.installed(source)? {
-        return Ok((path, false));
+/// Download the exact file, resuming a partial one. It only appears in its place
+/// after its size and SHA-256 are right. `false` means it was there.
+pub fn install(pinned: &Pinned) -> Result<bool> {
+    if pinned.installed() {
+        return Ok(false);
     }
-    let destination = cfg.destination(source)?;
-    let dir = destination.parent().context("store directory")?;
+    let source = pinned.source;
+    let dir = pinned.place.parent().context("model directory")?;
     fs::create_dir_all(dir)?;
     let lock = File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join("download.lock"))?;
+        .open(store::beside(&pinned.place, "lock"))?;
     if lock.try_lock().is_err() {
         bail!("{} is already being downloaded", source.file_name());
     }
-    let partial = dir.join("download.part");
+    let partial = store::beside(&pinned.place, "part");
     let have = partial.metadata().map_or(0, |m| m.len());
     if have < source.bytes {
         let missing = source.bytes - have;
@@ -120,8 +121,9 @@ pub fn install(cfg: &Config, source: &Source) -> Result<(PathBuf, bool)> {
         return Err(e.context("the downloaded file was discarded"));
     }
     File::open(&partial)?.sync_all()?;
-    fs::rename(&partial, &destination)?;
-    Ok((destination, true))
+    fs::rename(&partial, &pinned.place)?;
+    let _ = fs::remove_file(store::beside(&pinned.place, "lock"));
+    Ok(true)
 }
 
 /// Pins this model had before, oldest first.
@@ -161,11 +163,19 @@ fn repin(config: &Path, id: &str, source: &Source) -> Result<()> {
     replace(config, text.as_bytes())
 }
 
+/// The one file of a model that The Forge can update by itself.
+pub fn single(model: &Model) -> Result<&Source> {
+    model.source.as_ref().context(
+        "its files are inside the server's directory, where a new one would replace the old; change the pins in the configuration",
+    )
+}
+
 /// Install `new` and make it the pin of model `id`, remembering the old one.
 pub fn advance(cfg: &Config, config: &Path, id: &str, new: &Source) -> Result<()> {
-    install(cfg, new)?;
+    let old = single(cfg.model(id)?.1)?.clone();
+    install(&cfg.stored(new)?)?;
     let mut pins = previous(cfg, id)?;
-    pins.push(cfg.model(id)?.1.source.clone());
+    pins.push(old);
     replace(&previous_file(cfg, id)?, &serde_json::to_vec_pretty(&pins)?)?;
     repin(config, id, new)
 }
@@ -176,7 +186,7 @@ pub fn rollback(cfg: &Config, config: &Path, id: &str) -> Result<Source> {
         .pop()
         .with_context(|| format!("{id} has no previous version"))?;
     ensure!(
-        cfg.installed(&old)?.is_some(),
+        cfg.stored(&old)?.installed(),
         "the previous file of {id} is no longer in the store"
     );
     repin(config, id, &old)?;

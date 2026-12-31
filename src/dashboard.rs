@@ -128,7 +128,7 @@ impl App {
             return Some((Idle, "nothing is running".into()));
         };
         let state = match m.state {
-            State::Loading | State::Reading | State::Writing => Working,
+            State::Loading | State::Reading | State::Writing | State::Working => Working,
             State::Idle | State::Asleep => Idle,
             State::NotAnswering => Blocked,
         };
@@ -212,7 +212,7 @@ fn draw_model(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
     };
     let bar = bar_width(area);
     let color = match m.state {
-        State::Writing | State::Reading => Color::Green,
+        State::Writing | State::Reading | State::Working => Color::Green,
         State::Loading => Color::Yellow,
         State::NotAnswering => Color::Red,
         State::Idle | State::Asleep => Color::Reset,
@@ -228,17 +228,10 @@ fn draw_model(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
         let part = m.load_percent.map(|p| p / 100.);
         let text = m.load_percent.map_or("?".into(), |p| format!("{p:.0}%"));
         lines.push(gauge("Loading", part, bar, text));
-    } else {
+    } else if let Some(size) = m.context_size {
         let used = m.context_used.unwrap_or(0);
-        let text = m
-            .context_size
-            .map_or("?".into(), |size| format!("{used} / {size}"));
-        lines.push(gauge(
-            "Context",
-            ratio(Some(used), m.context_size),
-            bar,
-            text,
-        ));
+        let text = format!("{used} / {size}");
+        lines.push(gauge("Context", ratio(Some(used), Some(size)), bar, text));
         lines.push(fact(
             "Requests",
             format!("{} running, {} waiting", m.running, m.waiting),
@@ -500,7 +493,7 @@ fn look(config: &Path, monitor: &mut Monitor, log: bool) -> View {
             view.models.push(Entry {
                 id: id.clone(),
                 description: m.description.clone(),
-                installed: cfg.installed(&m.source)?.is_some(),
+                installed: cfg.installed(m).is_ok(),
             });
         }
         monitor.snapshot(&Forge::new(cfg))

@@ -1,6 +1,6 @@
 //! Bring one model up, take it down, or replace it with another.
 use crate::{
-    config::{Backend, Config, Model},
+    config::{Backend, Config, Kind, Model, Service},
     engine::{Engine, Health},
     history::{History, Reason},
     paths, unit,
@@ -28,6 +28,9 @@ pub struct Active {
     pub started_at: u64,
     /// systemd's id for the same run.
     pub invocation: String,
+    /// Set when it is a server and not a language model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<Service>,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,7 +102,7 @@ impl Forge {
         }
     }
     pub fn engine(active: &Active) -> Engine {
-        Engine::new(active.port)
+        Engine::new(active.port, active.service.clone())
     }
     /// Only one start, stop, sleep or wake at a time.
     fn exclusive(&self) -> Result<File> {
@@ -125,15 +128,16 @@ impl Forge {
                 backend.program.display()
             )
         })?;
-        let file = self
-            .cfg
-            .installed(&model.source)?
-            .with_context(|| format!("{} is not installed", model.source.file_name()))?;
-        let mut command = vec![
-            program.display().to_string(),
-            "serve".into(),
-            file.display().to_string(),
-        ];
+        let files = self.cfg.installed(model)?;
+        let mut command = vec![program.display().to_string()];
+        if backend.kind == Kind::Command {
+            let port = backend.port.to_string();
+            command.extend(backend.args.iter().map(|a| a.replace("{port}", &port)));
+            command.extend(model.args.iter().cloned());
+            return Ok(command);
+        }
+        let file = files.first().context("no model file")?;
+        command.extend(["serve".into(), file.place.display().to_string()]);
         for (flag, value) in [
             ("--alias", model.alias.clone()),
             ("--host", "127.0.0.1".into()),
@@ -154,10 +158,11 @@ impl Forge {
         // Find configuration problems while the current model is still running.
         self.command(model)?;
         let clock = Instant::now();
+        let backend = self.cfg.backend(model);
         let done = |changed, replaced| Started {
             model: id.into(),
             alias: model.alias.clone(),
-            endpoint: Engine::new(self.cfg.backend(model).port).endpoint(),
+            endpoint: Engine::new(backend.port, backend.service()).endpoint(),
             changed,
             replaced,
             seconds: (clock.elapsed().as_secs_f64() * 10.).round() / 10.,
@@ -221,6 +226,7 @@ impl Forge {
             port: backend.port,
             started_at: now(),
             invocation: String::new(),
+            service: backend.service(),
         };
         let after = [
             std::env::current_exe()?.display().to_string(),
@@ -229,9 +235,10 @@ impl Forge {
             active.session.clone(),
         ];
         // Before the service exists: an engine can end before we look at it again.
-        let sha256 = Some(model.source.sha256.clone());
-        self.note(|h| h.started(&active, sha256, &model.args));
-        let ready = unit::run(&format!("The Forge: {id}"), &command, &after)
+        let files = model.sources().map(|s| s.sha256.clone()).collect();
+        self.note(|h| h.started(&active, files, &model.args));
+        let directory = backend.directory.as_deref();
+        let ready = unit::run(&format!("The Forge: {id}"), &command, directory, &after)
             .and_then(|()| {
                 active.invocation = unit::read()?.invocation;
                 self.save(&active)

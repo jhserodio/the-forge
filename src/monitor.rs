@@ -1,7 +1,7 @@
 //! One look at the active model and the machine it runs on.
 use crate::{
     config::Config,
-    engine::{Engine, Health},
+    engine::Health,
     history::Totals,
     lifecycle::{Active, Forge, now},
 };
@@ -25,6 +25,8 @@ pub enum State {
     Reading,
     /// Writing an answer.
     Writing,
+    /// A server busy with something that is not text.
+    Working,
     Idle,
     Asleep,
     NotAnswering,
@@ -35,6 +37,7 @@ impl State {
             Self::Loading => "loading",
             Self::Reading => "reading",
             Self::Writing => "writing",
+            Self::Working => "working",
             Self::Idle => "idle",
             Self::Asleep => "asleep",
             Self::NotAnswering => "not answering",
@@ -163,7 +166,7 @@ fn parse_metrics(model: &mut Model, m: &Value) {
 }
 
 fn model(active: &Active) -> Model {
-    let engine = Engine::new(active.port);
+    let engine = Forge::engine(active);
     let mut model = Model {
         id: active.model.clone(),
         alias: active.alias.clone(),
@@ -195,7 +198,11 @@ fn model(active: &Active) -> Model {
         }
         Health::Ready => {
             model.state = State::Idle;
-            if let Ok(metrics) = engine.get("/metrics") {
+            if active.service.is_some() {
+                if engine.busy().is_ok_and(|b| b == Some(true)) {
+                    model.state = State::Working;
+                }
+            } else if let Ok(metrics) = engine.get("/metrics") {
                 parse_metrics(&mut model, &metrics);
             }
         }

@@ -1,5 +1,9 @@
 //! Tell OpenCode about the configured models. Its own settings stay as they are.
-use crate::{config::Config, engine::Engine, paths};
+use crate::{
+    config::{Config, Kind, Model},
+    engine::Engine,
+    paths,
+};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
@@ -29,7 +33,8 @@ fn context(args: &[String]) -> u64 {
 /// One provider per port: OpenCode ties the address to the provider.
 fn providers(cfg: &Config) -> Vec<(String, Value)> {
     let mut all: Vec<(String, u16, Value)> = vec![];
-    for (id, model) in &cfg.models {
+    let chat = |m: &Model| cfg.backend(m).kind == Kind::Basalt;
+    for (id, model) in cfg.models.iter().filter(|(_, m)| chat(m)) {
         let port = cfg.backend(model).port;
         let context = context(&model.args);
         let entry = json!({
@@ -52,7 +57,7 @@ fn providers(cfg: &Config) -> Vec<(String, Value)> {
                     json!({
                         "name": if first { "The Forge".into() } else { format!("The Forge ({})", model.backend) },
                         "package": "@opencode/ai/providers/openai-compatible",
-                        "settings": {"baseURL": Engine::new(port).endpoint()},
+                        "settings": {"baseURL": Engine::new(port, None).endpoint()},
                         "models": {},
                     }),
                 ));

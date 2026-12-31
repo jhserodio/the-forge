@@ -156,7 +156,7 @@ pub fn understand(text: &str, called: bool, cfg: &Config) -> Heard {
             let named = |name: &str| squash(words(name).iter().map(String::as_str));
             let same = |name: &str| {
                 let name = named(name);
-                name == object || object.len() >= 5 && distance(&name, &object) <= 1
+                name == object || object.len() >= 3 && distance(&name, &object) <= 1
             };
             match cfg.models.iter().find(|(id, m)| same(id) || same(&m.alias)) {
                 Some((id, _)) => Command::Start(Some(id.clone())),

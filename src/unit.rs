@@ -1,6 +1,9 @@
 //! The one systemd user service that runs whichever model is active.
 use anyhow::{Context, Result, ensure};
-use std::process::{Command, Output};
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
 
 /// A single unit name is what makes two models at once impossible.
 pub const NAME: &str = "the-forge.service";
@@ -76,7 +79,12 @@ fn quote(word: &str) -> String {
 
 /// Run `command` as the service. It keeps running after the terminal closes.
 /// systemd runs `after` when it ends, however it ends.
-pub fn run(description: &str, command: &[String], after: &[String]) -> Result<()> {
+pub fn run(
+    description: &str,
+    command: &[String],
+    directory: Option<&Path>,
+    after: &[String],
+) -> Result<()> {
     let after: Vec<_> = after.iter().map(|w| quote(w)).collect();
     let out = Command::new("systemd-run")
         .args(["--user", "--quiet", "--collect", "--service-type=exec"])
@@ -86,6 +94,7 @@ pub fn run(description: &str, command: &[String], after: &[String]) -> Result<()
         .arg(format!("--description={description}"))
         .arg("--property=TimeoutStopSec=60")
         .arg(format!("--property=ExecStopPost={}", after.join(" ")))
+        .args(directory.map(|d| format!("--working-directory={}", d.display())))
         .arg("--")
         .args(command)
         .output()

@@ -1,8 +1,5 @@
 //! Checks that say which piece is missing before a model is started.
-use crate::{
-    config::{self, Config},
-    paths,
-};
+use crate::{config::Config, paths};
 use serde::Serialize;
 use std::{path::Path, process::Command};
 
@@ -60,12 +57,9 @@ pub fn run(cfg: &Config, path: &Path) -> Vec<Check> {
     for (id, m) in &cfg.models {
         checks.push(Check::new(
             format!("model {id}"),
-            match cfg.installed(&m.source) {
-                Ok(Some(p)) => Ok(p.display().to_string()),
-                Ok(None) => Err(format!(
-                    "{} is not installed",
-                    config::Source::file_name(&m.source)
-                )),
+            match cfg.installed(m).as_deref() {
+                Ok([one]) => Ok(one.place.display().to_string()),
+                Ok(all) => Ok(format!("{} files", all.len())),
                 Err(e) => Err(format!("{e:#}")),
             },
         ));

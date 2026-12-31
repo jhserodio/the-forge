@@ -1,5 +1,5 @@
 //! Model files, kept by digest so that a revision never overwrites another.
-use crate::config::{Config, Source};
+use crate::config::{Pinned, Source};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,6 +35,12 @@ pub fn digest(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// A hidden name next to `place`, so that renaming it into place happens at once.
+pub fn beside(place: &Path, extension: &str) -> PathBuf {
+    let name = place.file_name().unwrap_or_default().to_string_lossy();
+    place.with_file_name(format!(".{name}.{extension}"))
+}
+
 /// Refuse a file that is not exactly the pinned one.
 pub fn verify(path: &Path, source: &Source) -> Result<()> {
     let size = path
@@ -56,33 +62,31 @@ pub fn verify(path: &Path, source: &Source) -> Result<()> {
     Ok(())
 }
 
-/// Bring a file that is already on this machine into the store.
-/// Returns its place and whether anything changed.
-pub fn adopt(cfg: &Config, source: &Source, file: &Path, copy: bool) -> Result<(PathBuf, bool)> {
-    if let Some(path) = cfg.installed(source)? {
-        return Ok((path, false));
+/// Bring a file that is already on this machine to its place. `false` means it was there.
+pub fn adopt(pinned: &Pinned, file: &Path, copy: bool) -> Result<bool> {
+    if pinned.installed() {
+        return Ok(false);
     }
     // A link to a symbolic link would break when the original moves.
     let file = file
         .canonicalize()
         .with_context(|| file.display().to_string())?;
-    verify(&file, source)?;
-    let destination = cfg.destination(source)?;
-    let dir = destination.parent().context("store directory")?;
+    verify(&file, pinned.source)?;
+    let dir = pinned.place.parent().context("model directory")?;
     fs::create_dir_all(dir)?;
-    let partial = dir.join("adopt.part");
+    let partial = beside(&pinned.place, "adopt");
     if partial.exists() {
         fs::remove_file(&partial)?;
     }
     if copy {
         fs::copy(&file, &partial)?;
-        verify(&partial, source)?;
+        verify(&partial, pinned.source)?;
     } else if let Err(e) = fs::hard_link(&file, &partial) {
         if e.kind() == io::ErrorKind::CrossesDevices {
             bail!("the store is on another filesystem; use --copy to duplicate the file");
         }
         return Err(e).context("could not link the file into the store");
     }
-    fs::rename(&partial, &destination)?;
-    Ok((destination, true))
+    fs::rename(&partial, &pinned.place)?;
+    Ok(true)
 }

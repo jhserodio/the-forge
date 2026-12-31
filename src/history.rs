@@ -31,8 +31,9 @@ enum Event {
         model: String,
         alias: String,
         backend: String,
+        /// SHA-256 of every model file.
         #[serde(default)]
-        file_sha256: Option<String>,
+        files: Vec<String>,
         args: Vec<String>,
     },
     Ready,
@@ -77,7 +78,8 @@ pub struct Session {
     pub model: String,
     pub alias: String,
     pub backend: String,
-    pub file_sha256: Option<String>,
+    /// SHA-256 of every model file.
+    pub files: Vec<String>,
     pub args: Vec<String>,
     pub started_at: u64,
     pub ready_at: Option<u64>,
@@ -109,14 +111,14 @@ impl History {
         file.write_all(&line)
             .with_context(|| self.path.display().to_string())
     }
-    pub fn started(&self, a: &Active, sha256: Option<String>, args: &[String]) -> Result<()> {
+    pub fn started(&self, a: &Active, files: Vec<String>, args: &[String]) -> Result<()> {
         self.append(
             &a.session,
             Event::Started {
                 model: a.model.clone(),
                 alias: a.alias.clone(),
                 backend: a.backend.clone(),
-                file_sha256: sha256,
+                files,
                 args: redact(args),
             },
         )
@@ -152,7 +154,7 @@ impl History {
                 model,
                 alias,
                 backend,
-                file_sha256,
+                files,
                 args,
             } = line.event
             {
@@ -167,7 +169,7 @@ impl History {
                         model,
                         alias,
                         backend,
-                        file_sha256,
+                        files,
                         args,
                         started_at: line.at,
                         ready_at: None,
@@ -274,8 +276,9 @@ mod tests {
             port: 1,
             started_at: 0,
             invocation: "i1".into(),
+            service: None,
         };
-        h.started(&active, None, &[]).unwrap();
+        h.started(&active, vec![], &[]).unwrap();
         h.ready("s1").unwrap();
         File::options()
             .append(true)

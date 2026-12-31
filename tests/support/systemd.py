@@ -39,7 +39,8 @@ if name == "systemd-run":
     for fd in (0, 1, 2):
         os.dup2(null, fd)
     with open(log, "a") as out:
-        child = subprocess.Popen(command, stdout=out, stderr=out, start_new_session=True)
+        cwd = next((o.split("=", 1)[1] for o in options if o.startswith("--working-directory=")), None)
+        child = subprocess.Popen(command, stdout=out, stderr=out, start_new_session=True, cwd=cwd)
     with open(unit + ".tmp", "w") as f:
         json.dump({"pid": child.pid, "invocation": invocation}, f)
     os.rename(unit + ".tmp", unit)

@@ -49,7 +49,25 @@ pub struct Paths {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
+    /// Runs one model file and answers chats.
     Basalt,
+    /// Any other local server that uses the GPU.
+    Command,
+}
+
+/// How to follow a `command` server.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Service {
+    /// Answers 200 once the server is ready.
+    pub health: String,
+    pub busy: Option<Busy>,
+}
+/// The server is working while the JSON at `path` has something at `pointer`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Busy {
+    pub path: String,
+    pub pointer: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,6 +81,53 @@ pub struct Backend {
     /// How long `stop` and a switch wait for running requests.
     #[serde(default = "drain_timeout")]
     pub drain_timeout_seconds: u64,
+    // The rest is for `command` only.
+    /// `{port}` becomes the port above.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Where the program runs and where its model files go.
+    pub directory: Option<PathBuf>,
+    pub health: Option<String>,
+    pub busy: Option<Busy>,
+}
+impl Backend {
+    /// `None` for an engine The Forge knows by itself.
+    pub fn service(&self) -> Option<Service> {
+        self.health.clone().map(|health| Service {
+            health,
+            busy: self.busy.clone(),
+        })
+    }
+    fn validate(&mut self) -> Result<()> {
+        ensure!(self.port >= 1024, "port must be 1024 or higher");
+        ensure!(
+            self.startup_timeout_seconds > 0,
+            "startup_timeout_seconds must be positive"
+        );
+        if self.kind == Kind::Basalt {
+            ensure!(
+                self.args.is_empty()
+                    && self.directory.is_none()
+                    && self.health.is_none()
+                    && self.busy.is_none(),
+                "args, directory, health and busy are only for kind = \"command\""
+            );
+            return Ok(());
+        }
+        let directory = self.directory.as_mut().context("directory is missing")?;
+        *directory = paths::expand(directory)?;
+        ensure!(
+            self.args.iter().any(|a| a.contains("{port}")),
+            "args need {{port}} where the port goes"
+        );
+        let paths = [self.health.as_ref(), self.busy.as_ref().map(|b| &b.path)];
+        ensure!(self.health.is_some(), "health is missing");
+        ensure!(
+            paths.into_iter().flatten().all(|p| p.starts_with('/')),
+            "health and busy.path must begin with /"
+        );
+        Ok(())
+    }
 }
 fn startup_timeout() -> u64 {
     300
@@ -81,7 +146,31 @@ pub struct Model {
     pub description: String,
     #[serde(default)]
     pub args: Vec<String>,
-    pub source: Source,
+    /// The file a Basalt model runs.
+    pub source: Option<Source>,
+    /// What a `command` server finds inside its own directory.
+    #[serde(default)]
+    pub files: Vec<Source>,
+}
+impl Model {
+    pub fn sources(&self) -> impl Iterator<Item = &Source> {
+        self.source.iter().chain(&self.files)
+    }
+}
+
+/// A pinned file and its place on this machine.
+#[derive(Debug, Clone)]
+pub struct Pinned<'a> {
+    pub source: &'a Source,
+    pub place: PathBuf,
+}
+impl Pinned<'_> {
+    /// Present with the expected size. `forge models verify` reads the content.
+    pub fn installed(&self) -> bool {
+        self.place
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == self.source.bytes)
+    }
 }
 
 /// One exact file: the same revision always yields the same bytes.
@@ -93,6 +182,9 @@ pub struct Source {
     pub file: PathBuf,
     pub bytes: u64,
     pub sha256: String,
+    /// Where a `command` server expects it, inside its directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
 }
 
 fn safe(s: &str) -> bool {
@@ -120,12 +212,19 @@ impl Source {
         );
         ensure!(hex(&self.sha256, 64), "source.sha256 must be 64 hex digits");
         ensure!(self.bytes > 0, "source.bytes must be positive");
+        let inside = |path: &Path| {
+            path.file_name().is_some()
+                && path
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(p) if p.to_str().is_some_and(safe)))
+        };
         ensure!(
-            self.file
-                .components()
-                .all(|c| matches!(c, Component::Normal(p) if p.to_str().is_some_and(safe)))
-                && !self.file_name().is_empty(),
+            inside(&self.file),
             "source.file must be a relative path inside the repository"
+        );
+        ensure!(
+            self.path.as_deref().is_none_or(inside),
+            "path must be a relative path inside the directory"
         );
         Ok(())
     }
@@ -160,23 +259,31 @@ impl Config {
         {
             *dir = paths::expand(dir)?;
         }
-        for (id, b) in &self.backends {
+        for (id, b) in &mut self.backends {
             ensure!(safe(id), "invalid backend id: {id:?}");
-            ensure!(b.port >= 1024, "backend {id}: port must be 1024 or higher");
-            ensure!(
-                b.startup_timeout_seconds > 0,
-                "backend {id}: startup_timeout_seconds must be positive"
-            );
+            b.validate().with_context(|| format!("backend {id}"))?;
         }
         for (id, m) in &self.models {
             ensure!(safe(id), "invalid model id: {id:?}");
             ensure!(safe(&m.alias), "model {id}: invalid alias");
+            let backend = self
+                .backends
+                .get(&m.backend)
+                .with_context(|| format!("model {id}: unknown backend {:?}", m.backend))?;
+            for source in m.sources() {
+                source.validate().with_context(|| format!("model {id}"))?;
+            }
+            if backend.kind == Kind::Command {
+                ensure!(
+                    m.source.is_none() && m.files.iter().all(|f| f.path.is_some()),
+                    "model {id}: list its files in [[models.{id}.files]], each with a path"
+                );
+                continue;
+            }
             ensure!(
-                self.backends.contains_key(&m.backend),
-                "model {id}: unknown backend {:?}",
-                m.backend
+                m.files.is_empty() && m.source.as_ref().is_some_and(|s| s.path.is_none()),
+                "model {id}: needs one [models.{id}.source], without a path"
             );
-            m.source.validate().with_context(|| format!("model {id}"))?;
             if let Some(flag) = m
                 .args
                 .iter()
@@ -242,13 +349,41 @@ impl Config {
             .join(source.sha256.to_ascii_lowercase())
             .join(source.file_name()))
     }
-    /// The model file, when present with the expected size.
-    pub fn installed(&self, source: &Source) -> Result<Option<PathBuf>> {
-        let path = self.destination(source)?;
-        let complete = path
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.len() == source.bytes);
-        Ok(complete.then_some(path))
+    /// A file kept in the store.
+    pub fn stored<'a>(&self, source: &'a Source) -> Result<Pinned<'a>> {
+        Ok(Pinned {
+            source,
+            place: self.destination(source)?,
+        })
+    }
+    /// Every file `model` needs and where it goes.
+    pub fn files<'a>(&self, model: &'a Model) -> Result<Vec<Pinned<'a>>> {
+        let directory = self.backend(model).directory.as_ref();
+        model
+            .sources()
+            .map(|source| match directory.zip(source.path.as_ref()) {
+                Some((directory, path)) => Ok(Pinned {
+                    source,
+                    place: directory.join(path),
+                }),
+                None => self.stored(source),
+            })
+            .collect()
+    }
+    /// The same files, or which ones are not here.
+    pub fn installed<'a>(&self, model: &'a Model) -> Result<Vec<Pinned<'a>>> {
+        let files = self.files(model)?;
+        let missing: Vec<_> = files
+            .iter()
+            .filter(|f| !f.installed())
+            .map(|f| f.source.file_name())
+            .collect();
+        ensure!(
+            missing.is_empty(),
+            "{} is not installed",
+            missing.join(", ")
+        );
+        Ok(files)
     }
 }
 
@@ -276,6 +411,56 @@ mod tests {
         let cfg = Config::parse(TEMPLATE).unwrap();
         assert!(cfg.models.len() >= 2);
         assert_eq!(cfg.model(&cfg.default_model).unwrap().0, cfg.default_model);
+    }
+    #[test]
+    fn the_comfyui_example_is_valid() {
+        let text = format!(
+            "{TEMPLATE}\n{}",
+            include_str!("../config/comfyui.example.toml")
+        );
+        let cfg = Config::parse(&text).unwrap();
+        let (_, m) = cfg.model("images").unwrap();
+        let files = cfg.files(m).unwrap();
+        assert_eq!(files.len(), 3);
+        assert!(
+            files[0]
+                .place
+                .ends_with("ComfyUI/models/diffusion_models/flux-2-klein-4b.safetensors")
+        );
+    }
+    #[test]
+    fn a_server_needs_what_the_forge_cannot_guess() {
+        let text = format!(
+            "{TEMPLATE}\n{}",
+            include_str!("../config/comfyui.example.toml")
+        );
+        for (from, to, reason) in [
+            ("health = \"/", "health = \"", "begin with /"),
+            ("health = ", "# ", "health is missing"),
+            ("directory = ", "# ", "directory is missing"),
+            ("\"{port}\"", "\"8188\"", "{port}"),
+            (
+                "path = \"models/vae",
+                "path = \"/models/vae",
+                "relative path",
+            ),
+            ("path = \"models/vae", "# \"", "each with a path"),
+            (
+                "kind = \"basalt\"",
+                "kind = \"basalt\"\nhealth = \"/\"",
+                "only for kind",
+            ),
+            (
+                "[models.04.source]",
+                "[[models.04.files]]",
+                "one [models.04.source]",
+            ),
+        ] {
+            let changed = text.replacen(from, to, 1);
+            assert_ne!(changed, text, "{from} is not in the example");
+            let error = format!("{:#}", Config::parse(&changed).unwrap_err());
+            assert!(error.contains(reason), "{to}: {error}");
+        }
     }
     #[test]
     fn models_are_found_by_id_and_alias() {

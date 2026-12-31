@@ -45,8 +45,14 @@ fn an_interrupted_download_resumes() {
             .contains("one\tmodel-one\tmissing")
     );
     std::fs::remove_file(m.path("cut")).unwrap();
-    assert_eq!(m.json(&["models", "install", "one"])["changed"], true);
-    assert_eq!(m.json(&["models", "install", "one"])["changed"], false);
+    assert_eq!(
+        m.json(&["models", "install", "one"])["files"][0]["changed"],
+        true
+    );
+    assert_eq!(
+        m.json(&["models", "install", "one"])["files"][0]["changed"],
+        false
+    );
     let call = m.read("curl-calls");
     assert!(call.contains(&format!(
         "huggingface.co/test/one/resolve/{}/one.basalt",

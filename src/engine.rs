@@ -1,11 +1,13 @@
 //! The HTTP side of a running engine.
-use crate::history::Totals;
-use anyhow::{Context, Result, bail};
+use crate::{config::Service, history::Totals};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub struct Engine {
     base: String,
+    /// Set for a server that is not an inference engine.
+    service: Option<Service>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -18,13 +20,21 @@ pub enum Health {
 }
 
 impl Engine {
-    pub fn new(port: u16) -> Self {
+    pub fn new(port: u16, service: Option<Service>) -> Self {
         Self {
             base: format!("http://127.0.0.1:{port}"),
+            service,
         }
     }
     pub fn endpoint(&self) -> String {
-        format!("{}/v1", self.base)
+        match self.service {
+            Some(_) => self.base.clone(),
+            None => format!("{}/v1", self.base),
+        }
+    }
+    /// Seconds to wait for an answer. A server may take long while it loads a model.
+    fn patience(&self) -> u64 {
+        if self.service.is_some() { 10 } else { 2 }
     }
     fn agent(seconds: u64) -> ureq::Agent {
         ureq::AgentBuilder::new()
@@ -34,7 +44,7 @@ impl Engine {
             .build()
     }
     pub fn get(&self, path: &str) -> Result<Value> {
-        Ok(Self::agent(2)
+        Ok(Self::agent(self.patience())
             .get(&format!("{}{path}", self.base))
             .call()?
             .into_json()?)
@@ -52,12 +62,22 @@ impl Engine {
         Ok((status, response.into_json().unwrap_or(Value::Null)))
     }
     pub fn health(&self) -> Health {
-        let sent = Self::agent(2).get(&format!("{}/health", self.base)).call();
+        let path = self.service.as_ref().map_or("/health", |s| &s.health);
+        let sent = Self::agent(self.patience())
+            .get(&format!("{}{path}", self.base))
+            .call();
         let (accepted, response) = match sent {
             Ok(r) => (true, r),
             Err(ureq::Error::Status(_, r)) => (false, r),
             Err(_) => return Health::Down,
         };
+        if self.service.is_some() {
+            return if accepted {
+                Health::Ready
+            } else {
+                Health::Loading(None)
+            };
+        }
         let body: Value = response.into_json().unwrap_or(Value::Null);
         // Basalt answers 200 with `loaded: false` for a moment before it begins to load.
         if accepted && body["loaded"] != false {
@@ -68,18 +88,24 @@ impl Engine {
     }
     /// Whether the engine answers for this model, not just any model.
     pub fn serves(&self, alias: &str) -> bool {
-        self.get("/v1/models").is_ok_and(|v| {
-            v["data"]
-                .as_array()
-                .is_some_and(|rows| rows.iter().any(|r| r["id"] == alias))
-        })
+        self.service.is_some()
+            || self.get("/v1/models").is_ok_and(|v| {
+                v["data"]
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().any(|r| r["id"] == alias))
+            })
     }
     pub fn asleep(&self) -> bool {
-        self.get("/v1/status")
-            .is_ok_and(|v| v["external_sleep"] == true)
+        self.service.is_none()
+            && self
+                .get("/v1/status")
+                .is_ok_and(|v| v["external_sleep"] == true)
     }
     /// What this run has served so far, when the engine counts it.
     pub fn totals(&self) -> Option<Totals> {
+        if self.service.is_some() {
+            return None;
+        }
         let metrics = self.get("/metrics").ok()?;
         let count = |key: &str| metrics["totals"][key].as_u64();
         Some(Totals {
@@ -88,9 +114,22 @@ impl Engine {
             output_tokens: count("written")?,
         })
     }
+    /// Whether a server says it is working. `None` when it cannot say.
+    pub fn busy(&self) -> Result<Option<bool>> {
+        let Some(busy) = self.service.as_ref().and_then(|s| s.busy.as_ref()) else {
+            return Ok(None);
+        };
+        let answer = self.get(&busy.path)?;
+        Ok(Some(answer.pointer(&busy.pointer).is_some_and(|v| {
+            !matches!(v, Value::Null | Value::Bool(false)) && v.as_u64() != Some(0)
+        })))
+    }
     /// Refuse new requests and unload once the running ones finish.
     /// `false` means requests are still running.
     pub fn drain(&self) -> Result<bool> {
+        if self.service.is_some() {
+            return Ok(self.busy()? != Some(true));
+        }
         let (_, body) = self.post("/pause", json!({"unload": true}), 60)?;
         Ok(body["unload"] != "busy")
     }
@@ -99,9 +138,16 @@ impl Engine {
     }
     /// Take requests again, reloading the model if needed.
     pub fn wake(&self) -> Result<()> {
+        if self.service.is_some() {
+            return Ok(());
+        }
         self.control("/wake", "awake")
     }
     fn control(&self, path: &str, expected: &str) -> Result<()> {
+        ensure!(
+            self.service.is_none(),
+            "this server cannot sleep; use `forge stop` to free the GPU"
+        );
         let (code, body) = self.post(path, json!({}), 300)?;
         if code == 200 && body["status"] == expected {
             return Ok(());

@@ -299,6 +299,15 @@ fn listen(config: &Path, show: bool, json: bool) -> Result<()> {
     })
 }
 
+fn place(pinned: &config::Pinned, changed: bool) -> String {
+    let text = if changed {
+        "is installed"
+    } else {
+        "was already installed"
+    };
+    format!("{text}: {}", pinned.place.display())
+}
+
 fn run(cli: Cli) -> Result<()> {
     let path = cli.config.map_or_else(paths::config_file, Ok)?;
     let print = |text: String, value: serde_json::Value| {
@@ -491,15 +500,21 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let cfg = Config::read(&path)?;
             let (id, m) = cfg.model(&model)?;
-            let (place, changed) = store::adopt(&cfg, &m.source, &file, copy)?;
-            let text = if changed {
-                "is installed"
-            } else {
-                "was already installed"
-            };
+            let files = cfg.files(m)?;
+            let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+            let named =
+                |p: &&config::Pinned| Some(p.source.file_name().as_ref()) == file.file_name();
+            // Two files may have the same size, and a file may have been renamed.
+            let pinned = files
+                .iter()
+                .filter(|p| p.source.bytes == size)
+                .max_by_key(|p| named(p))
+                .or(files.first())
+                .with_context(|| format!("{id} has no files"))?;
+            let changed = store::adopt(pinned, &file, copy)?;
             print(
-                format!("{id} {text}: {}", place.display()),
-                json!({"model": id, "file": place, "changed": changed}),
+                format!("{id} {}", place(pinned, changed)),
+                json!({"model": id, "file": pinned.place, "changed": changed}),
             );
         }
         Action::Models {
@@ -507,16 +522,15 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let cfg = Config::read(&path)?;
             let (id, m) = cfg.model(&model)?;
-            let (file, changed) = update::install(&cfg, &m.source)?;
-            let text = if changed {
-                "is installed"
-            } else {
-                "was already installed"
-            };
-            print(
-                format!("{id} {text}: {}", file.display()),
-                json!({"model": id, "file": file, "changed": changed}),
-            );
+            let mut lines = vec![];
+            let mut rows = vec![];
+            for pinned in cfg.files(m)? {
+                let changed = update::install(&pinned)
+                    .with_context(|| pinned.source.file_name().to_owned())?;
+                lines.push(format!("{id} {}", place(&pinned, changed)));
+                rows.push(json!({"file": pinned.place, "changed": changed}));
+            }
+            print(lines.join("\n"), json!({"model": id, "files": rows}));
         }
         Action::Models {
             action: ModelAction::Check { model },
@@ -529,23 +543,30 @@ fn run(cli: Cli) -> Result<()> {
             let mut lines = vec![];
             let mut rows = vec![];
             for (id, m) in chosen {
-                // One unreachable repository must not hide the others.
-                match update::latest(&m.source) {
-                    Ok(new) if new.sha256 == m.source.sha256 => {
-                        lines.push(format!("{id}: up to date"));
-                        rows.push(json!({"model": id, "update": null}));
+                for source in m.sources() {
+                    let name = if m.files.is_empty() {
+                        id.to_owned()
+                    } else {
+                        format!("{id} {}", source.file_name())
+                    };
+                    // One unreachable repository must not hide the others.
+                    let mut row = json!({"model": id, "file": source.file_name()});
+                    match update::latest(source) {
+                        Ok(new) if new.sha256 == source.sha256 => {
+                            lines.push(format!("{name}: up to date"));
+                            row["update"] = json!(null);
+                        }
+                        Ok(new) => {
+                            let size = update::gib(new.bytes);
+                            lines.push(format!("{name}: a new file is available, {size}"));
+                            row["update"] = json!(new);
+                        }
+                        Err(e) => {
+                            lines.push(format!("{name}: could not check: {e:#}"));
+                            row["error"] = json!(format!("{e:#}"));
+                        }
                     }
-                    Ok(new) => {
-                        lines.push(format!(
-                            "{id}: a new file is available, {}",
-                            update::gib(new.bytes)
-                        ));
-                        rows.push(json!({"model": id, "update": new}));
-                    }
-                    Err(e) => {
-                        lines.push(format!("{id}: could not check: {e:#}"));
-                        rows.push(json!({"model": id, "error": format!("{e:#}")}));
-                    }
+                    rows.push(row);
                 }
             }
             print(lines.join("\n"), json!(rows));
@@ -555,15 +576,16 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let cfg = Config::read(&path)?;
             let (id, m) = cfg.model(&model)?;
-            let new = update::latest(&m.source)?;
-            if new.sha256 == m.source.sha256 {
+            let old = update::single(m).with_context(|| format!("{id} was not updated"))?;
+            let new = update::latest(old)?;
+            if new.sha256 == old.sha256 {
                 print(
                     format!("{id} is up to date"),
                     json!({"model": id, "changed": false}),
                 );
                 return Ok(());
             }
-            if !yes && cfg.installed(&new)?.is_none() {
+            if !yes && !cfg.stored(&new)?.installed() {
                 ensure!(
                     std::io::stdin().is_terminal() && !cli.json,
                     "{id}: {} to download; add --yes to accept",
@@ -608,13 +630,16 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let cfg = Config::read(&path)?;
             let (id, m) = cfg.model(&model)?;
-            let file = cfg
-                .installed(&m.source)?
-                .with_context(|| format!("{id} is not installed"))?;
-            store::verify(&file, &m.source)?;
+            let mut lines = vec![];
+            let mut files = vec![];
+            for pinned in cfg.installed(m).with_context(|| id.to_owned())? {
+                store::verify(&pinned.place, pinned.source)?;
+                lines.push(format!("{id} is intact: {}", pinned.place.display()));
+                files.push(pinned.place);
+            }
             print(
-                format!("{id} is intact: {}", file.display()),
-                json!({"model": id, "file": file, "ok": true}),
+                lines.join("\n"),
+                json!({"model": id, "files": files, "ok": true}),
             );
         }
         Action::Models {
@@ -624,20 +649,23 @@ fn run(cli: Cli) -> Result<()> {
             let mut lines = vec![];
             let mut rows = vec![];
             for (id, m) in &cfg.models {
-                let file = cfg.installed(&m.source)?;
-                lines.push(format!(
-                    "{id}\t{}\t{}\t{}",
-                    m.alias,
-                    if file.is_some() {
-                        "installed"
-                    } else {
-                        "missing"
-                    },
-                    m.description
-                ));
+                let files = cfg.files(m)?;
+                let here = files.iter().filter(|f| f.installed()).count();
+                let state = if here == files.len() {
+                    "installed".into()
+                } else if here == 0 {
+                    "missing".into()
+                } else {
+                    format!("{here} of {} files", files.len())
+                };
+                lines.push(format!("{id}\t{}\t{state}\t{}", m.alias, m.description));
+                let files: Vec<_> = files
+                    .iter()
+                    .map(|f| json!({"file": f.place, "installed": f.installed(), "source": f.source}))
+                    .collect();
                 rows.push(json!({"id": id, "alias": m.alias, "backend": m.backend,
                     "description": m.description, "default": *id == cfg.default_model,
-                    "file": file, "source": m.source}));
+                    "installed": here == files.len(), "files": files}));
             }
             print(lines.join("\n"), json!(rows));
         }
