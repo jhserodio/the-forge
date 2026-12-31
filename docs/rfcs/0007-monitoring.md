@@ -1,7 +1,7 @@
 # RFC-0007: Health and hardware monitoring
 
 ## Metadata
-- Status: Planned
+- Status: Implemented
 - Created: 2026-12-31
 - Related: requirement R6; RFC-0003
 
@@ -19,5 +19,14 @@ One snapshot of what is running and what it uses. `forge status` prints it; the 
 
 ## Tasks
 
-- [ ] Snapshot module and `forge status [--json]`.
-- [ ] Tests with recorded real metrics and with missing sources.
+- [x] Snapshot module and `forge status [--json]`.
+- [x] Tests with recorded real metrics and with missing sources.
+
+## Implementation record
+
+`src/monitor.rs`, `forge status`, `tests/monitor.rs`, and `tests/support/basalt-metrics.json`, recorded from a real Basalt 0.11.0.
+
+- `forge status --json` changed shape: the model's own fields are under `active` and the hardware under `machine`.
+- Each source fails alone. Without `nvidia-smi` or `/metrics`, the rest is still shown.
+- Verified on 2026-12-31 with model 04 on the GPU: loading progress, writing speed and context during a request, totals after it, and the idle machine after `forge stop`.
+- Request text is never read. Only counts and speeds are kept.

@@ -4,6 +4,7 @@ pub mod doctor;
 pub mod engine;
 pub mod history;
 pub mod lifecycle;
+pub mod monitor;
 pub mod paths;
 pub mod store;
 pub mod unit;

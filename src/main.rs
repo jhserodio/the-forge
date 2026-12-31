@@ -7,9 +7,9 @@ use the_forge::{
     config,
     config::Config,
     doctor,
-    engine::Health,
     history::{self, History, Session},
     lifecycle::{self, Forge},
+    monitor::{self, Monitor},
     paths, store, unit, update,
 };
 
@@ -56,7 +56,7 @@ enum Action {
     Sleep,
     /// Bring a sleeping model back to the GPU
     Wake,
-    /// Show the active model
+    /// Show the active model and what the machine is using
     Status,
     /// Show the engine's log
     Logs {
@@ -284,26 +284,12 @@ fn run(cli: Cli) -> Result<()> {
         }
         Action::Status => {
             let forge = Forge::new(Config::read(&path)?);
-            let Some(a) = forge.active()? else {
-                print("Nothing is running".into(), json!({"active": null}));
-                return Ok(());
-            };
-            let engine = Forge::engine(&a);
-            let state = match engine.health() {
-                Health::Ready if engine.asleep() => "asleep",
-                Health::Ready => "ready",
-                Health::Loading(_) => "loading",
-                Health::Down => "not answering",
-            };
-            print(
-                format!(
-                    "{} ({}) is {state} at {}",
-                    a.model,
-                    a.alias,
-                    engine.endpoint()
-                ),
-                json!({"active": a, "state": state, "endpoint": engine.endpoint()}),
-            );
+            let mut monitor = Monitor::default();
+            monitor.machine(&forge.cfg);
+            // CPU use needs two readings.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let s = monitor.snapshot(&forge)?;
+            print(monitor::text(&s), json!(s));
         }
         Action::History { lines, model } => {
             let forge = Forge::new(Config::read(&path)?);

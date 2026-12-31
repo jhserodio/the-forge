@@ -3,18 +3,18 @@ use std::fs::File;
 use support::Machine;
 
 fn running(m: &Machine) -> serde_json::Value {
-    m.json(&["status"])["active"]["model"].clone()
+    m.json(&["status"])["active"]["id"].clone()
 }
 
 #[test]
 fn a_model_starts_answers_and_stops() {
     let m = Machine::ready();
-    assert_eq!(m.ok(&["status"]).trim(), "Nothing is running");
+    assert!(m.ok(&["status"]).starts_with("Nothing is running"));
     let started = m.json(&["start"]);
     assert_eq!(started["model"], "one");
     assert_eq!(started["changed"], true);
     let status = m.json(&["status"]);
-    assert_eq!(status["state"], "ready");
+    assert_eq!(status["active"]["state"], "idle");
     assert_eq!(status["active"]["alias"], "model-one");
     // Starting what is already running changes nothing.
     assert_eq!(m.json(&["start", "one"])["changed"], false);
@@ -32,7 +32,7 @@ fn start_waits_for_the_weights_not_just_for_an_answer() {
     let m = Machine::ready();
     let started = m.json(&["start"]);
     assert!(started["seconds"].as_f64().unwrap() >= 0.7, "{started}");
-    assert_eq!(m.json(&["status"])["state"], "ready");
+    assert_eq!(m.json(&["status"])["active"]["state"], "idle");
 }
 
 #[test]
@@ -92,12 +92,12 @@ fn sleep_frees_the_gpu_and_start_wakes() {
     assert!(m.fails(&["sleep"]).contains("no model is running"));
     m.ok(&["start"]);
     m.ok(&["sleep"]);
-    assert_eq!(m.json(&["status"])["state"], "asleep");
+    assert_eq!(m.json(&["status"])["active"]["state"], "asleep");
     m.ok(&["wake"]);
-    assert_eq!(m.json(&["status"])["state"], "ready");
+    assert_eq!(m.json(&["status"])["active"]["state"], "idle");
     m.ok(&["sleep"]);
     m.ok(&["start", "one"]);
-    assert_eq!(m.json(&["status"])["state"], "ready");
+    assert_eq!(m.json(&["status"])["active"]["state"], "idle");
     m.write("busy", "");
     assert!(m.fails(&["sleep"]).contains("a request is running"));
 }

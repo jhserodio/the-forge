@@ -46,7 +46,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 return self.answer(200, json.load(open(f"{home}/metrics.json")))
             except FileNotFoundError:
-                return self.answer(200, {"totals": {"requests": 3, "prompt": 40, "written": 589}})
+                totals = {"requests": 3, "prompt": 40, "written": 589}
+                live = {"state": "asleep" if state["asleep"] else "idle"}
+                return self.answer(200, {"live": live, "totals": totals})
         self.answer(404, {})
 
     def do_POST(self):

@@ -10,3 +10,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge history`: past sessions with duration, outcome and token totals (RFC-0004).
 - `forge models adopt` and `verify`: a store that does not depend on another repository (RFC-0005).
 - `forge models install`, `check`, `update` and `rollback` (RFC-0006).
+- `forge status` shows what the engine is doing, GPU, memory, swap, CPU, disk and warnings (RFC-0007).
