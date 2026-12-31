@@ -1,30 +1,25 @@
 mod agent;
 
 use anyhow::{Context, Result, bail, ensure};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
-use std::{
-    io::IsTerminal,
-    path::{Path, PathBuf},
-    process::ExitCode,
-    time::Instant,
-};
+use std::{io::IsTerminal, path::PathBuf, process::ExitCode};
 use the_forge::{
     config,
     config::Config,
-    dashboard, doctor, herdr,
+    dashboard, doctor,
     history::{self, History, Session},
     lifecycle::{self, Forge},
     monitor::{self, Monitor},
     opencode, paths, store, unit, update,
-    voice::{self, Heard},
 };
 
 #[derive(Parser)]
 #[command(
     name = "forge",
     version,
-    about = "Start, stop, record and monitor local AI models"
+    about = "Install, control and monitor local AI models",
+    after_help = "Without a command, forge opens the dashboard."
 )]
 struct Cli {
     /// Configuration file [default: ~/.config/the-forge/forge.toml]
@@ -34,7 +29,7 @@ struct Cli {
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
-    action: Action,
+    action: Option<Action>,
 }
 #[derive(Subcommand)]
 enum Action {
@@ -65,20 +60,10 @@ enum Action {
     Wake,
     /// Show the active model and what the machine is using
     Status,
-    /// Live screen with the model, the machine and keys to operate them
+    /// Live screen with the model, the machine and keys to operate them; also `forge` alone
     Dashboard,
     /// Ask about code, review it and propose changes with the active model
     Agent(agent::Agent),
-    /// Operate The Forge by saying "Forge on Fire" and a command
-    Voice {
-        #[command(subcommand)]
-        action: VoiceAction,
-    },
-    /// Work with Herdr, which arranges the terminals and orchestrates the models
-    Herdr {
-        #[command(subcommand)]
-        action: HerdrAction,
-    },
     /// Use the models from OpenCode
     Opencode {
         #[command(subcommand)]
@@ -112,28 +97,6 @@ enum Action {
     Models {
         #[command(subcommand)]
         action: ModelAction,
-    },
-}
-#[derive(Subcommand)]
-enum VoiceAction {
-    /// Listen to the microphone until Ctrl+C
-    Listen {
-        /// Print everything that is heard, to test the microphone
-        #[arg(long)]
-        show: bool,
-    },
-    /// Obey a written sentence, as if it had been heard
-    Say {
-        /// For example: "Forge on Fire, start model four"
-        text: String,
-    },
-}
-#[derive(Subcommand)]
-enum HerdrAction {
-    /// Open a workspace with OpenCode and the dashboard side by side
-    Open {
-        /// Project directory [default: the current one]
-        dir: Option<PathBuf>,
     },
 }
 #[derive(Subcommand)]
@@ -247,64 +210,6 @@ fn row(s: &Session) -> String {
     .into()
 }
 
-/// Voice commands are the same commands typed in a terminal.
-fn obey(command: voice::Command, config: &Path, json: bool) -> Result<()> {
-    let action = match command {
-        voice::Command::Status => Action::Status,
-        voice::Command::Start(model) => Action::Start {
-            model,
-            force: false,
-            dry_run: false,
-        },
-        voice::Command::Stop => Action::Stop { force: false },
-        voice::Command::Sleep => Action::Sleep,
-        voice::Command::Wake => Action::Wake,
-        voice::Command::History => Action::History {
-            lines: 5,
-            model: None,
-        },
-    };
-    let config = Some(config.to_owned());
-    run(Cli {
-        config,
-        json,
-        action,
-    })
-}
-const VOICE_HELP: &str = "say status, start and a model, stop, sleep, wake or history";
-
-fn listen(config: &Path, show: bool, json: bool) -> Result<()> {
-    let cfg = Config::read(config)?;
-    let voice = cfg.voice.as_ref().context(
-        "voice control is not configured; add [voice] to the configuration, as in config/forge.example.toml",
-    )?;
-    eprintln!("Listening. Say \"Forge on Fire\" and: status, start, stop, sleep, wake, history.");
-    let mut called: Option<Instant> = None;
-    voice::listen(voice, |text| {
-        if show {
-            eprintln!("heard: {text}");
-        }
-        // Long enough for a pause and for the transcriber.
-        let recent = called.take().is_some_and(|t| t.elapsed().as_secs() < 12);
-        match voice::understand(text, recent, &cfg) {
-            Heard::Other => return false,
-            Heard::Called => {
-                eprintln!("Yes?");
-                called = Some(Instant::now());
-                return false;
-            }
-            Heard::Unknown => eprintln!("Not understood; {VOICE_HELP}"),
-            Heard::Command(command) => {
-                eprintln!("> {command:?}");
-                if let Err(e) = obey(command, config, json) {
-                    eprintln!("error: {e:#}");
-                }
-            }
-        }
-        true
-    })
-}
-
 fn place(pinned: &config::Pinned, changed: bool) -> String {
     let text = if changed {
         "is installed"
@@ -315,6 +220,16 @@ fn place(pinned: &config::Pinned, changed: bool) -> String {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let action = match cli.action {
+        Some(action) => action,
+        None if terminal && !cli.json => Action::Dashboard,
+        // A script that forgot the command needs an explanation, not a screen.
+        None => {
+            Cli::command().print_help()?;
+            std::process::exit(2);
+        }
+    };
     let path = cli.config.map_or_else(paths::config_file, Ok)?;
     let print = |text: String, value: serde_json::Value| {
         if cli.json {
@@ -323,7 +238,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{text}");
         }
     };
-    match cli.action {
+    match action {
         Action::Init => {
             config::init(&path)?;
             print(
@@ -423,36 +338,6 @@ fn run(cli: Cli) -> Result<()> {
         Action::Agent(options) => {
             let (text, value) = agent::run(options, &path)?;
             print(text, value);
-        }
-        Action::Voice {
-            action: VoiceAction::Listen { show },
-        } => listen(&path, show, cli.json)?,
-        Action::Voice {
-            action: VoiceAction::Say { text },
-        } => match voice::understand(&text, false, &Config::read(&path)?) {
-            Heard::Command(command) => obey(command, &path, cli.json)?,
-            Heard::Other => bail!("start with \"Forge on Fire\""),
-            Heard::Called | Heard::Unknown => bail!("not understood; {VOICE_HELP}"),
-        },
-        Action::Herdr {
-            action: HerdrAction::Open { dir },
-        } => {
-            // Explain a bad configuration here, not inside the new pane.
-            Config::read(&path)?;
-            let dir = dir.map_or_else(std::env::current_dir, Ok)?;
-            let opened = herdr::open(&std::path::absolute(&path)?, &dir)?;
-            let coding = if opened.opencode {
-                "OpenCode"
-            } else {
-                "a shell, because OpenCode is not in PATH,"
-            };
-            print(
-                format!(
-                    "Opened workspace {} with {coding} and the dashboard",
-                    opened.workspace
-                ),
-                json!(opened),
-            );
         }
         Action::Opencode {
             action: OpencodeAction::Config { write },

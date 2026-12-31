@@ -56,10 +56,7 @@ fn a_server_takes_its_turn_on_the_gpu() {
     assert!(!active["endpoint"].as_str().unwrap().contains("/v1"));
     assert!(m.ok(&["start", "art"]).contains("already running"));
     assert!(m.fails(&["sleep"]).contains("cannot sleep"));
-    assert!(
-        m.ok(&["voice", "say", "Forge on Fire, switch to model two"])
-            .contains("art was stopped")
-    );
+    assert!(m.ok(&["start", "two"]).contains("art was stopped"));
     let past = m.json(&["history"]);
     assert_eq!(past[1]["model"], "art");
     assert_eq!(past[1]["outcome"], "replaced");

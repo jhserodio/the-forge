@@ -1,7 +1,7 @@
 # RFC-0009: Herdr and OpenCode integration
 
 ## Metadata
-- Status: Implemented
+- Status: Partly withdrawn. The Herdr part was removed by [RFC-0014](0014-focus.md); OpenCode stays.
 - Created: 2026-12-31
 - Related: RFC-0003, RFC-0007, RFC-0008
 

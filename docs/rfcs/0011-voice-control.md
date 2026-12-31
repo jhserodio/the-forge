@@ -1,7 +1,7 @@
 # RFC-0011: Voice control: "Forge on Fire"
 
 ## Metadata
-- Status: Implemented
+- Status: Withdrawn by [RFC-0014](0014-focus.md)
 - Created: 2026-12-31
 - Related: RFC-0003, RFC-0007
 

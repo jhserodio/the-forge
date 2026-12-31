@@ -19,22 +19,6 @@ pub struct Config {
     pub paths: Paths,
     pub backends: BTreeMap<String, Backend>,
     pub models: BTreeMap<String, Model>,
-    pub voice: Option<Voice>,
-}
-
-/// Programs for voice control, each as a list of program and arguments.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Voice {
-    /// Writes 16 kHz mono 16-bit sound to its output.
-    #[serde(default = "recorder")]
-    pub recorder: Vec<String>,
-    /// Prints what is said in the file `{audio}`.
-    pub transcriber: Vec<String>,
-}
-fn recorder() -> Vec<String> {
-    let command = "pw-record --raw --rate 16000 --channels 1 --format s16 -";
-    command.split(' ').map(Into::into).collect()
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -295,22 +279,6 @@ impl Config {
             {
                 bail!("model {id}: {flag} is set by The Forge, remove it from args");
             }
-        }
-        if let Some(voice) = &mut self.voice {
-            for (name, command) in [
-                ("recorder", &mut voice.recorder),
-                ("transcriber", &mut voice.transcriber),
-            ] {
-                ensure!(!command.is_empty(), "voice.{name} is empty");
-                for part in command.iter_mut().filter(|p| p.starts_with("~/")) {
-                    let path = paths::expand(Path::new(part))?;
-                    *part = path.to_str().context("voice: invalid path")?.into();
-                }
-            }
-            ensure!(
-                voice.transcriber.iter().any(|a| a.contains("{audio}")),
-                "voice.transcriber needs {{audio}} where the file goes"
-            );
         }
         self.model(&self.default_model).context("default_model")?;
         Ok(())

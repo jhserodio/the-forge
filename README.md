@@ -13,7 +13,7 @@ The Forge does four things:
 3. **Record** what ran, when, with which configuration, and how it ended.
 4. **Monitor** the active model and the machine it runs on.
 
-One model runs at a time: when one enters, the other leaves. Around this core there are optional parts, such as a [coding agent](crates/forge-agent/README.md). See [the vision](docs/product/vision.md).
+One model runs at a time: when one enters, the other leaves. There is also a [coding agent](crates/forge-agent/README.md) that uses the active model. See [the vision](docs/product/vision.md).
 
 ## Quick start
 
@@ -26,7 +26,7 @@ forge doctor                # says what is missing
 forge models install coder  # or: forge models adopt coder FILE
 forge start coder
 forge status
-forge dashboard
+forge                       # the dashboard, from any terminal
 ```
 
 `coder` is Qwen4 35B and `master` is Qwen3.8 Flash Next; `forge models rename` changes a name. `forge --help` lists every command. Add `--json` to use them from other programs.

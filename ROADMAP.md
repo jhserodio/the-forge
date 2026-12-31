@@ -17,7 +17,7 @@ Each item is an RFC with its own status in [the RFC index](docs/rfcs/README.md):
 
 ## Phase 2 — Integrations
 
-- Herdr and OpenCode (0009), coding agent (0010), voice (0011), art and audio (0012).
+- OpenCode (0009), coding agent (0010), art and audio (0012).
 
 ## Later
 

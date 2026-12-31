@@ -7,15 +7,16 @@ use std::{
 use support::Machine;
 
 /// Run the dashboard in a real pseudo-terminal of 100 × 30.
-fn open(m: &Machine) -> Child {
+fn open(m: &Machine, args: &str) -> Child {
     let run = r#"import os, pty, sys
-sys.exit(os.waitstatus_to_exitcode(pty.spawn(["sh", "-c", 'stty cols 100 rows 30; exec "$0" dashboard', sys.argv[1]])))"#;
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(["sh", "-c", 'stty cols 100 rows 30; exec "$0" $1', *sys.argv[1:]])))"#;
     let forge = m.command(&[]);
     let mut c = std::process::Command::new("python3");
     c.env_clear()
         .envs(forge.get_envs().filter_map(|(k, v)| Some((k, v?))))
         .args(["-I", "-c", run])
         .arg(forge.get_program())
+        .arg(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -33,7 +34,8 @@ fn wait_for(what: &str, mut check: impl FnMut() -> bool) {
 fn a_model_is_started_from_the_screen_and_survives_it() {
     let m = Machine::ready();
     m.program("nvidia-smi", "echo '1, 2, 3, 4, 5, 6, Card'");
-    let mut screen = open(&m);
+    // `forge` alone is the dashboard.
+    let mut screen = open(&m, "");
     let mut keys = screen.stdin.take().unwrap();
     let mut out = screen.stdout.take().unwrap();
     // Wait for the model list, so that Enter has something to act on.
@@ -72,4 +74,7 @@ fn a_model_is_started_from_the_screen_and_survives_it() {
 fn without_a_terminal_it_points_to_status() {
     let m = Machine::ready();
     assert!(m.fails(&["dashboard"]).contains("forge status"));
+    let out = m.run(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage: forge"));
 }
