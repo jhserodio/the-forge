@@ -6,18 +6,12 @@
 
 **Install, control and monitor the AI models running on your own machine.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/jhserodio/the-forge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/jhserodio/the-forge/actions/workflows/ci.yml)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-8E24AA?style=flat-square)](LICENSE)
-[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-F41E48?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
-[![Platform: Linux](https://img.shields.io/badge/platform-linux-2563EB?style=flat-square&logo=linux&logoColor=white)](#quick-start)
-[![Status: early development](https://img.shields.io/badge/status-early%20development-FF6347?style=flat-square)](ROADMAP.md)
-[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-1D4ED8?style=flat-square)](CONTRIBUTING.md)
+<a href="https://github.com/jhserodio/the-forge/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/jhserodio/the-forge/ci.yml?branch=main&label=CI"></a> &nbsp;
+<a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0-2563EB"></a> &nbsp;
+<a href="Cargo.toml"><img alt="Rust 1.89 or later" src="https://img.shields.io/badge/rust-1.89%2B-8E24AA"></a> &nbsp;
+<a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-F41E48"></a>
 
-[Quick start](#quick-start) •
-[Commands](#commands) •
-[Dashboard](#dashboard) •
-[Configuration](#configuration) •
-[Documentation](#documentation)
+[Quick start](#quick-start) &nbsp;·&nbsp; [Commands](#commands) &nbsp;·&nbsp; [Dashboard](#dashboard) &nbsp;·&nbsp; [Configuration](#configuration) &nbsp;·&nbsp; [Documentation](#documentation)
 
 <img src="docs/assets/dashboard.svg" width="100%" alt="The dashboard: the active model writing at 312 tokens per second, recent requests, the list of models, and the use of GPU, memory and disk">
 

@@ -11,4 +11,4 @@ install:
 	cargo install --locked --path .
 # The picture of the dashboard in the README, with made-up data.
 screenshot:
-	TZ=UTC cargo run --locked --quiet --example screenshot > docs/assets/dashboard.svg
+	TZ=UTC COLORTERM=truecolor cargo run --locked --quiet --example screenshot > docs/assets/dashboard.svg

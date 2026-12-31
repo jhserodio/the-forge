@@ -109,15 +109,17 @@ fn app() -> App {
     app
 }
 
-fn color(color: Color) -> &'static str {
-    match color {
-        Color::Indexed(208) => "#ff8700",
+fn color(color: Color) -> String {
+    let name = match color {
+        Color::Rgb(r, g, b) => return format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::White => "#ffffff",
         Color::DarkGray => "#6b7280",
         Color::Green => "#4ade80",
         Color::Yellow => "#facc15",
         Color::Red => "#f87171",
         _ => "#d7dae0",
-    }
+    };
+    name.into()
 }
 
 /// Lines and blocks are drawn as shapes: fonts leave gaps between them.
@@ -174,8 +176,8 @@ fn main() {
     for row in 0..ROWS {
         let y = f64::from(row) * H + TITLE_BAR;
         let look = |c: &Cell| {
-            let reversed = c.modifier.contains(Modifier::REVERSED);
-            (color(c.fg), c.modifier.contains(Modifier::BOLD), reversed)
+            let behind = (c.bg != Color::Reset).then(|| color(c.bg));
+            (color(c.fg), c.modifier.contains(Modifier::BOLD), behind)
         };
         let shape = |symbol: &str, x: f64, column: u16| {
             shape(symbol, x, y, row >= 8 && column < COLUMNS / 2)
@@ -183,9 +185,10 @@ fn main() {
         let mut column = 0;
         while column < COLUMNS {
             let x = f64::from(column) * W + MARGIN;
-            let (fill, bold, reversed) = look(&buffer[(column, row)]);
-            if let Some(shape) = shape(buffer[(column, row)].symbol(), x, column) {
-                svg += &shape.replace("FILL", fill);
+            let first = &buffer[(column, row)];
+            let (fill, bold, behind) = look(first);
+            if let Some(shape) = shape(first.symbol(), x, column) {
+                svg += &shape.replace("FILL", &fill);
                 svg.push('\n');
                 column += 1;
                 continue;
@@ -194,18 +197,17 @@ fn main() {
             let mut text = String::new();
             while column < COLUMNS {
                 let cell = &buffer[(column, row)];
-                if look(cell) != (fill, bold, reversed) || shape(cell.symbol(), x, column).is_some()
-                {
+                if look(cell) != look(first) || shape(cell.symbol(), x, column).is_some() {
                     break;
                 }
                 text += cell.symbol();
                 column += 1;
             }
             let length = text.chars().count() as f64 * W;
-            if reversed {
+            if let Some(behind) = behind {
                 writeln!(
                     svg,
-                    "<rect x=\"{x}\" y=\"{y}\" width=\"{length}\" height=\"{H}\" fill=\"{fill}\"/>"
+                    "<rect x=\"{x}\" y=\"{y}\" width=\"{length}\" height=\"{H}\" fill=\"{behind}\"/>"
                 )
                 .unwrap();
             }
@@ -217,7 +219,6 @@ fn main() {
             }
             let x = x + start as f64 * W;
             let length = shown.chars().count() as f64 * W;
-            let fill = if reversed { "#14161b" } else { fill };
             let weight = if bold { " font-weight=\"700\"" } else { "" };
             let shown = shown.replace('&', "&amp;").replace('<', "&lt;");
             writeln!(

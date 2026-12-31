@@ -21,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, LazyLock,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -29,7 +29,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ACCENT: Color = Color::Indexed(208);
+type Rgb = (u8, u8, u8);
+/// The colours of the icon. Red in a bar always means that something is running out.
+const TOMATO: Rgb = (0xff, 0x63, 0x47);
+const RED: Rgb = (0xf4, 0x1e, 0x48);
+const PURPLE: Rgb = (0x8e, 0x24, 0xaa);
+const BLUE: Rgb = (0x25, 0x63, 0xeb);
+/// From this part on, a bar is red from end to end.
+const FULL: f64 = 0.95;
 const KEYS: &str = "↑↓ choose  Enter start  x stop  z sleep  w wake  l log  q quit  Ctrl+C leave";
 const LOG_LINES: usize = 200;
 
@@ -202,21 +209,78 @@ fn plain(line: &str) -> String {
     out
 }
 
+/// The colour itself, or the nearest of the 256 that every terminal has.
+fn paint(rgb: Rgb) -> Color {
+    static ALL: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var("COLORTERM").is_ok_and(|v| v == "truecolor" || v == "24bit")
+    });
+    if *ALL {
+        Color::Rgb(rgb.0, rgb.1, rgb.2)
+    } else {
+        Color::Indexed(nearest(rgb))
+    }
+}
+/// The nearest colour in the terminal's cube of 6 × 6 × 6.
+fn nearest((r, g, b): Rgb) -> u8 {
+    let step = |v: u8| match v {
+        0..48 => 0,
+        48..115 => 1,
+        _ => (v - 35) / 40,
+    };
+    16 + 36 * step(r) + 6 * step(g) + step(b)
+}
+/// Blue while there is room, then purple, and red when it is running out.
+fn heat(part: f64) -> Rgb {
+    let mix = |from: Rgb, to: Rgb, start: f64, end: f64| {
+        let k = ((part - start) / (end - start)).clamp(0., 1.);
+        let one = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * k).round() as u8;
+        (one(from.0, to.0), one(from.1, to.1), one(from.2, to.2))
+    };
+    if part < 0.7 {
+        mix(BLUE, PURPLE, 0.4, 0.7)
+    } else {
+        mix(PURPLE, RED, 0.7, 0.9)
+    }
+}
+
 fn panel(title: impl Into<String>) -> Block<'static> {
     Block::bordered()
-        .border_style(Style::new().dark_gray())
-        .title(Span::from(format!(" {} ", title.into())).fg(ACCENT).bold())
+        .border_style(Style::new().fg(paint(PURPLE)))
+        .title(
+            Span::from(format!(" {} ", title.into()))
+                .fg(paint(TOMATO))
+                .bold(),
+        )
 }
-/// `Label    ███░░░  value`
-fn gauge(label: &str, part: Option<f64>, width: u16, value: String) -> Line<'static> {
+fn chosen_style() -> Style {
+    Style::new().bg(paint(BLUE)).fg(Color::White)
+}
+/// `Label    ███░░░  value`, each block with the colour of its place in the bar.
+fn bar(
+    label: &str,
+    part: Option<f64>,
+    width: u16,
+    value: String,
+    color: impl Fn(f64) -> Rgb,
+) -> Line<'static> {
     let width = usize::from(width);
     let full = (part.unwrap_or(0.).clamp(0., 1.) * width as f64).round() as usize;
-    Line::from(vec![
-        Span::from(format!("{label:<9}")).dark_gray(),
-        Span::from("█".repeat(full)).fg(ACCENT),
-        Span::from("░".repeat(width - full)).dark_gray(),
-        Span::from(format!(" {value}")),
-    ])
+    let mut line = vec![Span::from(format!("{label:<9}")).dark_gray()];
+    line.extend((1..=full).map(|i| Span::from("█").fg(paint(color(i as f64 / width as f64)))));
+    line.push(Span::from("░".repeat(width - full)).dark_gray());
+    line.push(Span::from(format!(" {value}")));
+    Line::from(line)
+}
+/// How much of something limited is in use.
+fn gauge(label: &str, part: Option<f64>, width: u16, value: String) -> Line<'static> {
+    let full = part.is_some_and(|p| p >= FULL);
+    bar(label, part, width, value, |place| {
+        if full { RED } else { heat(place) }
+    })
+}
+/// A progress or a share, where a long bar is not a problem.
+fn amount(label: &str, part: Option<f64>, width: u16, value: String) -> Line<'static> {
+    bar(label, part, width, value, |_| BLUE)
 }
 fn fact(label: &str, value: String) -> Line<'static> {
     Line::from(vec![
@@ -259,7 +323,7 @@ fn draw_model(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
     if m.state == State::Loading {
         let part = m.load_percent.map(|p| p / 100.);
         let text = m.load_percent.map_or("?".into(), |p| format!("{p:.0}%"));
-        lines.push(gauge("Loading", part, bar, text));
+        lines.push(amount("Loading", part, bar, text));
     } else if let Some(size) = m.context_size {
         let used = m.context_used.unwrap_or(0);
         let text = format!("{used} / {size}");
@@ -304,7 +368,7 @@ fn draw_speed(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
         Sparkline::default()
             .data(bars)
             .direction(RenderDirection::RightToLeft)
-            .style(Style::new().fg(ACCENT)),
+            .style(Style::new().fg(paint(PURPLE))),
         chart,
     );
 }
@@ -340,7 +404,10 @@ fn draw_models(f: &mut Frame, area: Rect, app: &App) {
         } else {
             "  "
         };
-        let mut line = vec![Span::from(mark).fg(ACCENT), Span::from(m.id.clone()).bold()];
+        let mut line = vec![
+            Span::from(mark).fg(paint(TOMATO)),
+            Span::from(m.id.clone()).bold(),
+        ];
         if m.installed {
             line.push(Span::from(format!("  {}", m.description)));
         } else {
@@ -350,7 +417,7 @@ fn draw_models(f: &mut Frame, area: Rect, app: &App) {
     });
     let list = List::new(items)
         .highlight_symbol("▸ ")
-        .highlight_style(Style::new().reversed())
+        .highlight_style(chosen_style())
         .block(panel("Models"));
     let mut state = ListState::default().with_selected(Some(app.selected));
     f.render_stateful_widget(list, area, &mut state);
@@ -418,7 +485,7 @@ fn draw_machine(f: &mut Frame, area: Rect, s: &Snapshot) {
         let total: u64 = a.gpu_parts.values().sum();
         for (name, bytes) in &a.gpu_parts {
             let text = format!("{:.1} GiB", *bytes as f64 / GIB as f64);
-            lines.push(gauge(
+            lines.push(amount(
                 &format!(" {name}"),
                 ratio(Some(*bytes), Some(total)),
                 bar,
@@ -434,7 +501,7 @@ fn notes(app: &App) -> Vec<Line<'static>> {
     let mut all = vec![];
     if let Some((what, since)) = &app.busy {
         let text = format!("forge {what} … {}", duration(since.elapsed().as_secs()));
-        all.push(Line::from(text).fg(ACCENT));
+        all.push(Line::from(text).fg(paint(TOMATO)));
     }
     if let Some((ok, text)) = &app.result {
         let line = Line::from(text.clone());
@@ -469,8 +536,8 @@ fn draw_leaving(f: &mut Frame, app: &App, chosen: usize) {
     );
     let list = List::new(answers)
         .highlight_symbol("▸ ")
-        .highlight_style(Style::new().reversed())
-        .block(panel("Leave The Forge?").border_style(Style::new().fg(ACCENT)));
+        .highlight_style(chosen_style())
+        .block(panel("Leave The Forge?").border_style(Style::new().fg(paint(TOMATO))));
     let mut state = ListState::default().with_selected(Some(chosen));
     f.render_widget(Clear, area);
     f.render_stateful_widget(list, area, &mut state);
@@ -492,7 +559,17 @@ fn draw_screen(f: &mut Frame, app: &App) {
     .areas(f.area());
     let snapshot = app.view.snapshot.as_ref();
     let clock = snapshot.map_or(String::new(), |s| local_time(s.at, "%H:%M:%S "));
-    f.render_widget(Line::from(" THE FORGE".fg(ACCENT).bold()), head);
+    // Lit from red to blue, like the icon.
+    let letters = " THE FORGE".chars().enumerate().map(|(i, c)| {
+        let color = match i {
+            0..=2 => TOMATO,
+            3..=5 => RED,
+            6..=7 => PURPLE,
+            _ => BLUE,
+        };
+        Span::from(c.to_string()).fg(paint(color)).bold()
+    });
+    f.render_widget(Line::from_iter(letters), head);
     f.render_widget(Line::from(clock.dark_gray()).right_aligned(), head);
     f.render_widget(Paragraph::new(notes), foot);
     f.render_widget(Line::from(KEYS).dark_gray(), keys);
@@ -800,7 +877,29 @@ mod tests {
     fn the_clock_does_not_paint_the_title() {
         let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
         t.draw(|f| draw(f, &app(None))).unwrap();
-        assert_eq!(t.backend().buffer()[(1, 0)].fg, ACCENT);
+        assert_eq!(t.backend().buffer()[(1, 0)].fg, paint(TOMATO));
+    }
+    #[test]
+    fn a_bar_goes_from_blue_to_red() {
+        let colors = |line: Line| -> Vec<Color> {
+            let blocks = line.spans.into_iter().filter(|s| s.content == "█");
+            blocks.map(|s| s.style.fg.unwrap()).collect()
+        };
+        let at = |part| colors(gauge("", Some(part), 20, String::new()));
+        let (blue, purple, red) = (paint(BLUE), paint(PURPLE), paint(RED));
+        assert!(at(0.).is_empty() && colors(gauge("", None, 20, String::new())).is_empty());
+        assert_eq!(at(0.3), [blue; 6], "little use is all blue");
+        assert_eq!(at(0.7).last(), Some(&purple));
+        assert_eq!((at(0.9)[0], at(0.9)[17]), (blue, red));
+        assert_eq!(at(0.96), [red; 19], "full is all red");
+        assert_eq!(at(7.), [red; 20]);
+        // Nothing is running out when a model is almost loaded.
+        assert_eq!(colors(amount("", Some(1.), 20, String::new())), [blue; 20]);
+    }
+    #[test]
+    fn terminals_with_256_colours_get_the_nearest() {
+        let all = [TOMATO, RED, PURPLE, BLUE, (0, 0, 0), (255, 255, 255)].map(nearest);
+        assert_eq!(all, [203, 197, 91, 27, 16, 231]);
     }
     #[test]
     fn idle_and_loading_say_so() {
