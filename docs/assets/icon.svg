@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none" stroke="none" role="img" aria-label="The Forge: a hammer striking an anvil, lit from red to blue">
+  <defs>
+    <radialGradient id="anvil-top" gradientUnits="userSpaceOnUse" cx="14" cy="46" r="108">
+      <stop offset="0%" stop-color="#FF6347" />
+      <stop offset="18%" stop-color="#F41E48" />
+      <stop offset="44%" stop-color="#8E24AA" />
+      <stop offset="74%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </radialGradient>
+    <radialGradient id="anvil-front" gradientUnits="userSpaceOnUse" cx="14" cy="48" r="102">
+      <stop offset="0%" stop-color="#E61E3C" />
+      <stop offset="22%" stop-color="#C8194E" />
+      <stop offset="48%" stop-color="#6A1B9A" />
+      <stop offset="78%" stop-color="#1E40AF" />
+      <stop offset="100%" stop-color="#172E80" />
+    </radialGradient>
+    <radialGradient id="anvil-side" gradientUnits="userSpaceOnUse" cx="14" cy="48" r="96">
+      <stop offset="0%" stop-color="#9E1432" />
+      <stop offset="30%" stop-color="#4A148C" />
+      <stop offset="68%" stop-color="#152C70" />
+      <stop offset="100%" stop-color="#0C1A4A" />
+    </radialGradient>
+    <radialGradient id="hammer-top" gradientUnits="userSpaceOnUse" cx="44" cy="46" r="76">
+      <stop offset="0%" stop-color="#FF5A42" />
+      <stop offset="22%" stop-color="#F41E48" />
+      <stop offset="48%" stop-color="#8E24AA" />
+      <stop offset="76%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </radialGradient>
+    <radialGradient id="hammer-front" gradientUnits="userSpaceOnUse" cx="44" cy="46" r="76">
+      <stop offset="0%" stop-color="#F42442" />
+      <stop offset="24%" stop-color="#D81B52" />
+      <stop offset="50%" stop-color="#6A1B9A" />
+      <stop offset="78%" stop-color="#1E40AF" />
+      <stop offset="100%" stop-color="#172E80" />
+    </radialGradient>
+    <radialGradient id="hammer-side" gradientUnits="userSpaceOnUse" cx="44" cy="46" r="74">
+      <stop offset="0%" stop-color="#A8163A" />
+      <stop offset="34%" stop-color="#4A148C" />
+      <stop offset="68%" stop-color="#152C70" />
+      <stop offset="100%" stop-color="#0C1A4A" />
+    </radialGradient>
+  </defs>
+  <g id="anvil">
+    <path id="anvil-top-face" fill="url(#anvil-top)" fill-rule="evenodd" d="M 45.7 41.3
+         L 50.1 42.3
+         L 60.4 60.5
+         L 79.6 55.2
+         L 83.2 50.0
+         L 114.5 57.3
+         L 101.5 75.9
+         L 32.7 59.9 Z
+         M 91.7 59.6
+         L 101.4 61.8
+         L 97.4 67.4
+         L 87.7 65.1 Z" />
+    <path id="anvil-horn-top" fill="url(#anvil-top)" d="M 42.5 40.6
+         Q 27.5 42.0 13.4 46.0
+         Q 20.0 54.3 29.5 59.2 Z" />
+    <path id="anvil-horn-side" fill="url(#anvil-front)" d="M 13.4 49.5
+         Q 20.0 57.8 29.5 62.7
+         L 29.5 76.7
+         C 20.5 73.5 15.0 63.0 13.4 49.5 Z" />
+    <path id="anvil-body-front" fill="url(#anvil-front)" d="M 32.7 62.8
+         L 100.3 78.5
+         L 100.3 82.8
+         C 87.5 79.8 78.0 80.0 74.6 87.7
+         L 38.1 79.2
+         Q 35.5 78.0 32.7 76.5 Z" />
+    <path id="anvil-heel-right" fill="url(#anvil-side)" d="M 103.0 78.6
+         L 114.5 62.1
+         L 114.5 66.6
+         L 103.0 83.1 Z" />
+    <path id="anvil-waist-front" fill="url(#anvil-front)" d="M 40.4 82.7
+         L 74.3 90.6
+         L 73.7 93.6
+         L 40.9 85.8 Z" />
+    <path id="anvil-waist-right" fill="url(#anvil-side)" d="M 76.9 86.9
+         L 78.5 84.6
+         L 80.0 84.6
+         L 76.3 89.9 Z" />
+    <path id="anvil-legs-front" fill="url(#anvil-front)" d="M 41.5 89.8
+         L 73.2 97.2
+         Q 73.6 101.7 78.6 105.8
+         L 69.4 103.7
+         C 66.2 97.3 51.0 93.8 46.3 98.3
+         L 37.2 96.2
+         Q 41.2 93.7 41.5 89.8 Z" />
+    <path id="anvil-leg-right-side" fill="url(#anvil-side)" d="M 75.8 93.5
+         L 82.5 83.9
+         L 87.5 83.7
+         Q 88.2 85.7 91.6 88.0
+         L 81.2 102.9
+         Q 76.2 98.4 75.8 93.5 Z" />
+    <path id="anvil-foot-fl" fill="url(#anvil-front)" d="M 35.6 98.9
+         L 45.3 101.1
+         L 45.3 105.1
+         L 35.6 102.9 Z" />
+    <path id="anvil-foot-fr" fill="url(#anvil-front)" d="M 70.4 106.9
+         L 80.5 109.3
+         L 80.5 113.3
+         L 70.4 110.9 Z" />
+    <path id="anvil-foot-right-side" fill="url(#anvil-side)" d="M 83.2 105.4
+         L 93.6 90.5
+         L 93.6 94.5
+         L 83.2 109.4 Z" />
+    <path id="anvil-arch-back" fill="url(#anvil-side)" d="M 48.0 100.7
+         C 52.2 97.1 64.5 100.0 67.7 105.7
+         L 67.7 110.1
+         C 63.8 104.7 52.6 102.1 48.0 105.3 Z" />
+  </g>
+  <g id="hammer">
+    <path id="hammer-head-front" fill="url(#hammer-front)" d="M 61.8 57.2
+         L 76.6 53.1
+         L 62.0 27.2
+         L 53.5 29.6
+         L 52.0 40.1 Z" />
+    <path id="hammer-head-top" fill="url(#hammer-top)" d="M 54.8 26.7
+         L 61.8 24.8
+         L 67.5 16.7
+         L 60.5 18.7 Z" />
+    <path id="hammer-head-right-top" fill="url(#hammer-side)" d="M 64.0 25.9
+         L 69.9 17.4
+         L 73.3 23.4
+         L 67.4 31.9 Z" />
+    <path id="hammer-head-right-bottom" fill="url(#hammer-side)" d="M 73.5 42.7
+         L 83.3 40.8
+         L 84.6 43.1
+         L 78.6 51.7 Z" />
+    <path id="hammer-collar-front" fill="url(#hammer-front)" d="M 71.0 32.4
+         L 75.0 31.3
+         L 79.6 39.4
+         L 75.6 40.5 Z" />
+    <path id="hammer-collar-top" fill="url(#hammer-top)" d="M 71.4 30.4
+         L 74.6 25.7
+         L 78.6 24.6
+         L 75.4 29.3 Z" />
+    <path id="hammer-handle-front" fill="url(#hammer-front)" d="M 78.5 31.5
+         L 105.4 24.1
+         L 108.6 29.7
+         L 81.7 37.1 Z" />
+    <path id="hammer-handle-top" fill="url(#hammer-top)" d="M 78.6 29.6
+         L 81.4 25.6
+         L 108.3 18.2
+         L 105.5 22.2 Z" />
+    <path id="hammer-handle-end" fill="url(#hammer-side)" d="M 107.3 22.4
+         L 110.7 17.5
+         L 114.4 24.0
+         L 111.0 28.9 Z" />
+  </g>
+</svg>

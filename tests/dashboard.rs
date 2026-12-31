@@ -71,6 +71,36 @@ fn a_model_is_started_from_the_screen_and_survives_it() {
 }
 
 #[test]
+fn ctrl_c_closes_the_dashboard_with_or_without_the_model() {
+    let m = Machine::ready();
+    m.ok(&["start", "one"]);
+    let active = || m.json(&["status"])["active"]["id"].clone();
+    // Enter takes the first answer, which keeps the model running; 2 stops it.
+    for (answer, left) in [("\r", Some("one")), ("2", None)] {
+        let mut screen = open(&m, "");
+        let mut keys = screen.stdin.take().unwrap();
+        let mut out = screen.stdout.take().unwrap();
+        let mut read_until = |what: &str| {
+            let mut seen = vec![];
+            while !String::from_utf8_lossy(&seen).contains(what) {
+                let mut chunk = [0; 4096];
+                let n = out.read(&mut chunk).unwrap();
+                assert!(n > 0, "{}", String::from_utf8_lossy(&seen));
+                seen.extend(&chunk[..n]);
+            }
+        };
+        read_until("Machine");
+        keys.write_all(b"\x03").unwrap();
+        read_until("Leave");
+        keys.write_all(answer.as_bytes()).unwrap();
+        let rest = std::thread::spawn(move || out.read_to_end(&mut vec![]));
+        assert!(screen.wait().unwrap().success());
+        let _ = rest.join();
+        assert_eq!(active().as_str(), left);
+    }
+}
+
+#[test]
 fn without_a_terminal_it_points_to_status() {
     let m = Machine::ready();
     assert!(m.fails(&["dashboard"]).contains("forge status"));

@@ -17,3 +17,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge models install` resumes by itself when the connection is cut.
 - `forge models rename`, and the names `coder` and `master` instead of 04 and 05 (RFC-0013).
 - `forge` without a command opens the dashboard (RFC-0014).
+- `Ctrl+C` in the dashboard asks: close and keep the model running, stop it and close, or cancel (RFC-0015).

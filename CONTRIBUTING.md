@@ -1,6 +1,6 @@
 # Contributing
 
-The Forge is in Phase 0. The process is described in full in [the contribution process](docs/governance/contribution-process.md); this page is the short path.
+The Forge is in early development. The process is described in full in [the contribution process](docs/governance/contribution-process.md); this page is the short path.
 
 1. Open an issue describing the problem, the expected outcome and the acceptance criteria.
 2. Substantial changes need an accepted [RFC](docs/rfcs/README.md) first.

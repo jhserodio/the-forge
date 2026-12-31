@@ -12,7 +12,7 @@
 ## Decisions
 
 - Panels: active model and state; decode and prefill speed with a one-minute chart; context use; GPU, VRAM by part, RAM, swap, CPU and disk; recent requests; model list; warnings.
-- Keys: arrows choose a model, `Enter` starts it, `x` stops, `z` sleeps, `w` wakes, `l` shows the log, `q` quits. Quitting never stops the model.
+- Keys: arrows choose a model, `Enter` starts it, `x` stops, `z` sleeps, `w` wakes, `l` shows the log, `q` quits. Quitting never stops the model. `Ctrl+C` asks first (RFC-0015).
 - Operations run as separate `forge` commands, so the screen stays live during a load.
 - Built with `ratatui`, whose test backend allows checking the drawn screen.
 

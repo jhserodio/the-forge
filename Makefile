@@ -1,5 +1,5 @@
 # Development tasks only. The user interface is the `forge` binary.
-.PHONY: build check test install
+.PHONY: build check test install screenshot
 build:
 	cargo build --locked --release
 check:
@@ -9,3 +9,6 @@ test:
 	cargo test --locked
 install:
 	cargo install --locked --path .
+# The picture of the dashboard in the README, with made-up data.
+screenshot:
+	TZ=UTC cargo run --locked --quiet --example screenshot > docs/assets/dashboard.svg

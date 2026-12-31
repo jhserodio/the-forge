@@ -8,11 +8,11 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use ratatui::{
     DefaultTerminal, Frame,
-    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+    crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     layout::{Constraint, Layout, Rect},
     style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, List, ListState, Paragraph, RenderDirection, Row, Sparkline, Table},
+    widgets::{Block, Clear, List, ListState, Paragraph, RenderDirection, Row, Sparkline, Table},
 };
 use std::{
     fs::File,
@@ -30,7 +30,7 @@ use std::{
 };
 
 const ACCENT: Color = Color::Indexed(208);
-const KEYS: &str = "↑↓ choose  Enter start  x stop  z sleep  w wake  l log  q quit";
+const KEYS: &str = "↑↓ choose  Enter start  x stop  z sleep  w wake  l log  q quit  Ctrl+C leave";
 const LOG_LINES: usize = 200;
 
 #[derive(Debug, Clone, Default)]
@@ -66,21 +66,73 @@ pub struct App {
     pub busy: Option<(String, Instant)>,
     /// How the last operation ended.
     pub result: Option<(bool, String)>,
+    /// The question asked by Ctrl+C, with the chosen answer.
+    leaving: Option<usize>,
+    /// Close the dashboard once the model has stopped.
+    closing: bool,
 }
 
 impl App {
     pub fn update(&mut self, view: View) {
         self.view = view;
-        let active = self.view.snapshot.as_ref().and_then(|s| s.active.as_ref());
         if !self.moved
-            && let Some(active) = active
+            && let Some(active) = self.active()
             && let Some(i) = self.view.models.iter().position(|m| m.id == active.id)
         {
             self.selected = i;
         }
         self.selected = self.selected.min(self.view.models.len().saturating_sub(1));
     }
+    fn active(&self) -> Option<&monitor::Model> {
+        self.view.snapshot.as_ref()?.active.as_ref()
+    }
+    pub fn press(&mut self, key: KeyEvent) -> Step {
+        if !key.modifiers.contains(KeyModifiers::CONTROL) {
+            return self.key(key.code);
+        }
+        match key.code {
+            // Twice is what people do when they just want to leave.
+            KeyCode::Char('c') if self.leaving.is_some() => Step::Quit,
+            KeyCode::Char('c') => {
+                self.leaving = Some(0);
+                Step::Nothing
+            }
+            _ => Step::Nothing,
+        }
+    }
+    /// Answers: close and keep the model running, stop it and close, or cancel.
+    fn answer(&mut self, chosen: usize, key: KeyCode) -> Step {
+        let answer = match key {
+            KeyCode::Up => {
+                self.leaving = Some(chosen.saturating_sub(1));
+                return Step::Nothing;
+            }
+            KeyCode::Down => {
+                self.leaving = Some((chosen + 1).min(2));
+                return Step::Nothing;
+            }
+            KeyCode::Enter => chosen,
+            KeyCode::Char('1') => 0,
+            KeyCode::Char('2') => 1,
+            KeyCode::Char('3') | KeyCode::Esc => 2,
+            _ => return Step::Nothing,
+        };
+        self.leaving = None;
+        match answer {
+            0 => Step::Quit,
+            1 if self.active().is_none() && self.busy.is_none() => Step::Quit,
+            1 => {
+                let step = self.key(KeyCode::Char('x'));
+                self.closing = step != Step::Nothing;
+                step
+            }
+            _ => Step::Nothing,
+        }
+    }
     pub fn key(&mut self, key: KeyCode) -> Step {
+        if let Some(chosen) = self.leaving {
+            return self.answer(chosen, key);
+        }
         let run = |args: &[&str]| Step::Run(args.iter().map(ToString::to_string).collect());
         let step = match key {
             KeyCode::Char('q') | KeyCode::Esc => return Step::Quit,
@@ -115,8 +167,10 @@ impl App {
         self.busy = Some((args.join(" "), Instant::now()));
         self.result = None;
     }
-    pub fn finished(&mut self, ok: bool, output: &str) {
+    /// Whether to close the dashboard now.
+    pub fn finished(&mut self, ok: bool, output: &str) -> bool {
         self.busy = None;
+        let close = std::mem::take(&mut self.closing) && ok;
         let lines = || output.lines().map(str::trim).filter(|l| !l.is_empty());
         let line = if ok {
             lines().next_back()
@@ -127,6 +181,7 @@ impl App {
                 .or_else(|| lines().next())
         };
         self.result = Some((ok, line.unwrap_or("no answer").into()));
+        close
     }
 }
 
@@ -278,7 +333,7 @@ fn draw_requests(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
 }
 
 fn draw_models(f: &mut Frame, area: Rect, app: &App) {
-    let active = app.view.snapshot.as_ref().and_then(|s| s.active.as_ref());
+    let active = app.active();
     let items = app.view.models.iter().map(|m| {
         let mark = if active.is_some_and(|a| a.id == m.id) {
             "● "
@@ -393,7 +448,40 @@ fn notes(app: &App) -> Vec<Line<'static>> {
     all
 }
 
+/// The question asked by Ctrl+C, over everything else.
+fn draw_leaving(f: &mut Frame, app: &App, chosen: usize) {
+    let answers = match app.active() {
+        Some(m) => [
+            Line::from(format!("1  Close the dashboard, {} keeps running", m.id)),
+            Line::from(format!("2  Stop {} and close", m.id)),
+            Line::from("3  Cancel"),
+        ],
+        None => [
+            Line::from("1  Close the dashboard"),
+            Line::from("2  Stop the model and close (nothing is running)").dark_gray(),
+            Line::from("3  Cancel"),
+        ],
+    };
+    let width = answers.iter().map(Line::width).max().unwrap_or(0) as u16 + 6;
+    let area = f.area().centered(
+        Constraint::Length(width),
+        Constraint::Length(answers.len() as u16 + 2),
+    );
+    let list = List::new(answers)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::new().reversed())
+        .block(panel("Leave The Forge?").border_style(Style::new().fg(ACCENT)));
+    let mut state = ListState::default().with_selected(Some(chosen));
+    f.render_widget(Clear, area);
+    f.render_stateful_widget(list, area, &mut state);
+}
 pub fn draw(f: &mut Frame, app: &App) {
+    draw_screen(f, app);
+    if let Some(chosen) = app.leaving {
+        draw_leaving(f, app, chosen);
+    }
+}
+fn draw_screen(f: &mut Frame, app: &App) {
     let notes = notes(app);
     let [head, body, foot, keys] = Layout::vertical([
         Constraint::Length(1),
@@ -404,8 +492,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     .areas(f.area());
     let snapshot = app.view.snapshot.as_ref();
     let clock = snapshot.map_or(String::new(), |s| local_time(s.at, "%H:%M:%S "));
-    f.render_widget(Line::from(" THE FORGE").fg(ACCENT).bold(), head);
-    f.render_widget(Line::from(clock).right_aligned().dark_gray(), head);
+    f.render_widget(Line::from(" THE FORGE".fg(ACCENT).bold()), head);
+    f.render_widget(Line::from(clock.dark_gray()).right_aligned(), head);
     f.render_widget(Paragraph::new(notes), foot);
     f.render_widget(Line::from(KEYS).dark_gray(), keys);
 
@@ -534,8 +622,10 @@ fn operate(
         if let Some(running) = &mut operation
             && let Some((ok, text)) = running.poll()?
         {
-            app.finished(ok, &text);
             operation = None;
+            if app.finished(ok, &text) {
+                return Ok(());
+            }
         }
         terminal.draw(|f| draw(f, &app))?;
         if !event::poll(Duration::from_millis(200))? {
@@ -547,7 +637,7 @@ fn operate(
         if key.kind != KeyEventKind::Press {
             continue;
         }
-        match app.key(key.code) {
+        match app.press(key) {
             Step::Quit => return Ok(()),
             Step::Nothing => {}
             Step::Run(args) => match Operation::start(config, &args) {
@@ -555,7 +645,9 @@ fn operate(
                     app.started(&args);
                     operation = Some(new);
                 }
-                Err(e) => app.finished(false, &format!("{e:#}")),
+                Err(e) => {
+                    app.finished(false, &format!("{e:#}"));
+                }
             },
         }
         log.store(app.show_log, Ordering::Relaxed);
@@ -705,6 +797,12 @@ mod tests {
         }
     }
     #[test]
+    fn the_clock_does_not_paint_the_title() {
+        let mut t = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        t.draw(|f| draw(f, &app(None))).unwrap();
+        assert_eq!(t.backend().buffer()[(1, 0)].fg, ACCENT);
+    }
+    #[test]
     fn idle_and_loading_say_so() {
         has(
             &screen(&app(None), 80, 24),
@@ -757,6 +855,67 @@ mod tests {
         let s = screen(&a, 80, 24);
         has(&s, &["one did not start: it exited:"]);
         assert!(!s.contains("long log"));
+    }
+    #[test]
+    fn ctrl_c_asks_what_to_do_with_the_model() {
+        let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+        let mut a = app(Some(model(State::Idle)));
+        assert_eq!(a.press(ctrl('x')), Step::Nothing, "Ctrl+X is not x");
+        assert_eq!(a.press(ctrl('c')), Step::Nothing);
+        for (width, height) in [(100, 30), (80, 24), (44, 16), (20, 4), (1, 1)] {
+            screen(&a, width, height);
+        }
+        has(
+            &screen(&a, 80, 24),
+            &[
+                "Leave The Forge?",
+                "▸ 1  Close the dashboard, two keeps running",
+                "2  Stop two and close",
+                "3  Cancel",
+            ],
+        );
+        // Other keys do not operate the models behind the question.
+        assert_eq!(a.key(KeyCode::Char('x')), Step::Nothing);
+        assert_eq!(a.key(KeyCode::Enter), Step::Quit);
+
+        // Cancel, in each of its ways.
+        for keys in [
+            vec![KeyCode::Char('3')],
+            vec![KeyCode::Esc],
+            vec![KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Enter],
+        ] {
+            a.press(ctrl('c'));
+            for k in keys {
+                assert_eq!(a.key(k), Step::Nothing);
+            }
+            assert!(!screen(&a, 80, 24).contains("Leave"));
+        }
+
+        // Stop and close: only a stop that worked closes the dashboard.
+        for (ok, output) in [(false, "error: it is still answering"), (true, "stopped")] {
+            a.press(ctrl('c'));
+            a.key(KeyCode::Down);
+            let step = a.key(KeyCode::Enter);
+            assert_eq!(step, Step::Run(vec!["stop".into()]));
+            a.started(&["stop".into()]);
+            assert_eq!(a.finished(ok, output), ok);
+        }
+        assert!(!a.finished(true, "two is ready"), "only that stop closes");
+
+        // During another operation there is nothing to stop yet.
+        a.started(&["start".into(), "one".into()]);
+        a.press(ctrl('c'));
+        assert_eq!(a.key(KeyCode::Char('2')), Step::Nothing);
+        has(&screen(&a, 80, 24), &["wait for `forge start one`"]);
+        assert!(!a.finished(true, "one is ready"));
+
+        a.press(ctrl('c'));
+        assert_eq!(a.press(ctrl('c')), Step::Quit, "twice leaves");
+
+        let mut a = app(None);
+        a.press(ctrl('c'));
+        has(&screen(&a, 80, 24), &["nothing is running"]);
+        assert_eq!(a.key(KeyCode::Char('2')), Step::Quit);
     }
     #[test]
     fn the_log_shows_its_end_without_colour_codes() {

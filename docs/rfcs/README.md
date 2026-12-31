@@ -20,6 +20,7 @@ Proposals for substantial changes, and the record of what was done. Copy [TEMPLA
 | [0012](0012-art-and-audio.md) | Art and audio services | Partial |
 | [0013](0013-model-names.md) | Model names | Implemented |
 | [0014](0014-focus.md) | Focus: install, control and monitor | Implemented |
+| [0015](0015-leaving-the-dashboard.md) | Leaving the dashboard, and the front page | Implemented |
 
 `Planned`: scope approved, no code. `In progress`: work on a branch. `Implemented`: code and tests are on `main`. `Partial`: on `main` with open tasks, listed in the RFC. `Withdrawn`: built and removed; the code is in the git history.
 
@@ -34,4 +35,4 @@ Suggestions outside an RFC, and any download, need the founder's approval first.
 
 ## Lifecycle of a proposal
 
-`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0014 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
+`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0015 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
