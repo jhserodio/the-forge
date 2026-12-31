@@ -2,6 +2,7 @@
 use crate::{
     config::{Backend, Config, Model},
     engine::{Engine, Health},
+    history::{History, Reason},
     paths, unit,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -18,11 +19,14 @@ use std::{
 /// What The Forge started. Only trusted while the same service run is alive.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Active {
+    /// The Forge's own id for this run, used by the history.
+    pub session: String,
     pub model: String,
     pub alias: String,
     pub backend: String,
     pub port: u16,
     pub started_at: u64,
+    /// systemd's id for the same run.
     pub invocation: String,
 }
 
@@ -42,6 +46,12 @@ pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+fn now_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 pub struct Forge {
@@ -71,6 +81,15 @@ impl Forge {
                 unit::NAME
             )
         })
+    }
+    pub fn history(&self) -> Result<History> {
+        Ok(History::new(&self.cfg.state()?))
+    }
+    /// A history that cannot be written must not stop a model from running.
+    fn note(&self, write: impl FnOnce(&History) -> Result<()>) {
+        if let Err(e) = self.history().and_then(|h| write(&h)) {
+            eprintln!("warning: the session history was not updated: {e:#}");
+        }
     }
     pub fn engine(active: &Active) -> Engine {
         Engine::new(active.port)
@@ -146,7 +165,7 @@ impl Forge {
                 }
                 return Ok(done(slept, None));
             }
-            self.shut_down(active, force)?;
+            self.shut_down(active, force, Reason::Replaced)?;
         }
         let Err(error) = self.launch(id, model) else {
             return Ok(done(true, current.map(|a| a.model).filter(|m| m != id)));
@@ -187,17 +206,35 @@ impl Forge {
         let mut command: Vec<String> = ["flock", "--nonblock", "--no-fork"].map(Into::into).into();
         command.push(lock.display().to_string());
         command.extend(self.command(model)?);
-        unit::run(&format!("The Forge: {id}"), &command)?;
-        let active = Active {
+        let mut active = Active {
+            session: format!("{:x}-{id}", now_millis()),
             model: id.into(),
             alias: model.alias.clone(),
             backend: model.backend.clone(),
             port: backend.port,
             started_at: now(),
-            invocation: unit::read()?.invocation,
+            invocation: String::new(),
         };
-        self.save(&active)?;
-        self.wait_ready(&active, backend)
+        let after = [
+            std::env::current_exe()?.display().to_string(),
+            "record-end".into(),
+            self.cfg.state()?.display().to_string(),
+            active.session.clone(),
+        ];
+        // Before the service exists: an engine can end before we look at it again.
+        let sha256 = Some(model.source.sha256.clone());
+        self.note(|h| h.started(&active, sha256, &model.args));
+        let ready = unit::run(&format!("The Forge: {id}"), &command, &after)
+            .and_then(|()| {
+                active.invocation = unit::read()?.invocation;
+                self.save(&active)
+            })
+            .and_then(|()| self.wait_ready(&active, backend));
+        self.note(|h| match ready {
+            Ok(()) => h.ready(&active.session),
+            Err(_) => h.stopping(&active.session, Reason::NotStarted, None),
+        });
+        ready
     }
     fn save(&self, active: &Active) -> Result<()> {
         let path = self.record()?;
@@ -244,7 +281,7 @@ impl Forge {
     }
 
     /// Let running requests finish, then end the service.
-    fn shut_down(&self, active: &Active, force: bool) -> Result<()> {
+    fn shut_down(&self, active: &Active, force: bool, reason: Reason) -> Result<()> {
         let engine = Self::engine(active);
         if !force && engine.health() == Health::Ready {
             let limit = self
@@ -265,6 +302,7 @@ impl Forge {
                 thread::sleep(Duration::from_millis(500));
             }
         }
+        self.note(|h| h.stopping(&active.session, reason, engine.totals()));
         unit::stop()
     }
     /// The model that was stopped, or `None` when nothing was running.
@@ -273,7 +311,7 @@ impl Forge {
         match self.active() {
             Ok(None) => Ok(None),
             Ok(Some(active)) => {
-                self.shut_down(&active, force)?;
+                self.shut_down(&active, force, Reason::Stopped)?;
                 Ok(Some(active.model))
             }
             Err(_) if force => {
@@ -284,12 +322,12 @@ impl Forge {
         }
     }
     pub fn sleep(&self) -> Result<Active> {
-        self.control(Engine::sleep)
+        self.control(true)
     }
     pub fn wake(&self) -> Result<Active> {
-        self.control(Engine::wake)
+        self.control(false)
     }
-    fn control(&self, action: fn(&Engine) -> Result<()>) -> Result<Active> {
+    fn control(&self, asleep: bool) -> Result<Active> {
         let _lock = self.exclusive()?;
         let active = self.active()?.context("no model is running")?;
         let engine = Self::engine(&active);
@@ -298,7 +336,12 @@ impl Forge {
             "{} is not ready yet",
             active.model
         );
-        action(&engine)?;
+        if asleep {
+            engine.sleep()?;
+        } else {
+            engine.wake()?;
+        }
+        self.note(|h| h.asleep(&active.session, asleep));
         Ok(active)
     }
 }

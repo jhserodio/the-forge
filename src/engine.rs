@@ -1,4 +1,5 @@
 //! The HTTP side of a running engine.
+use crate::history::Totals;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -76,6 +77,16 @@ impl Engine {
     pub fn asleep(&self) -> bool {
         self.get("/v1/status")
             .is_ok_and(|v| v["external_sleep"] == true)
+    }
+    /// What this run has served so far, when the engine counts it.
+    pub fn totals(&self) -> Option<Totals> {
+        let metrics = self.get("/metrics").ok()?;
+        let count = |key: &str| metrics["totals"][key].as_u64();
+        Some(Totals {
+            requests: count("requests")?,
+            prompt_tokens: count("prompt")?,
+            output_tokens: count("written")?,
+        })
     }
     /// Refuse new requests and unload once the running ones finish.
     /// `false` means requests are still running.

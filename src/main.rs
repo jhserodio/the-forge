@@ -2,7 +2,15 @@ use anyhow::{Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode};
-use the_forge::{config, config::Config, doctor, engine::Health, lifecycle::Forge, paths, unit};
+use the_forge::{
+    config,
+    config::Config,
+    doctor,
+    engine::Health,
+    history::{self, History, Session},
+    lifecycle::{self, Forge},
+    paths, unit,
+};
 
 #[derive(Parser)]
 #[command(
@@ -56,6 +64,18 @@ enum Action {
         #[arg(long, short = 'n', default_value_t = 80)]
         lines: usize,
     },
+    /// Show past sessions: when, how long, how they ended and tokens served
+    History {
+        /// How many, counting from the newest
+        #[arg(long, short = 'n', default_value_t = 20)]
+        lines: usize,
+        /// Only this model id or alias
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Called by systemd when the service ends
+    #[command(hide = true)]
+    RecordEnd { state: PathBuf, session: String },
     /// Inspect the configuration
     Config {
         #[command(subcommand)]
@@ -94,6 +114,38 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// One row of `forge history`, in local time.
+fn row(s: &Session) -> String {
+    let start = jiff::Timestamp::from_second(s.started_at as i64)
+        .map(|t| t.to_zoned(jiff::tz::TimeZone::system()))
+        .map_or_else(|_| "?".into(), |t| t.strftime("%Y-%m-%d %H:%M").to_string());
+    let end = match s.ended_at {
+        None if s.outcome == history::Outcome::Running => Some(lifecycle::now()),
+        end => end,
+    };
+    let length = end.map_or_else(
+        || "?".into(),
+        |end| {
+            let t = end.saturating_sub(s.started_at);
+            format!("{}h{:02}m{:02}s", t / 3600, t / 60 % 60, t % 60)
+        },
+    );
+    let outcome = serde_json::to_value(s.outcome).unwrap_or_default();
+    let served = s.totals.as_ref().map_or_else(String::new, |t| {
+        format!(
+            "{} requests, {} tokens written",
+            t.requests, t.output_tokens
+        )
+    });
+    format!(
+        "{start}  {:<12} {length:>10}  {:<15} {served}",
+        s.model,
+        outcome.as_str().unwrap_or("?")
+    )
+    .trim_end()
+    .into()
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -214,6 +266,31 @@ fn run(cli: Cli) -> Result<()> {
                 ),
                 json!({"active": a, "state": state, "endpoint": engine.endpoint()}),
             );
+        }
+        Action::History { lines, model } => {
+            let forge = Forge::new(Config::read(&path)?);
+            // Without systemd the past is still readable.
+            let active = forge.active().ok().flatten().map(|a| a.session);
+            let mut all = forge.history()?.sessions(active.as_deref())?;
+            all.retain(|s| {
+                model
+                    .as_ref()
+                    .is_none_or(|m| *m == s.model || *m == s.alias)
+            });
+            let recent = &all[all.len().saturating_sub(lines)..];
+            let text: Vec<_> = recent.iter().map(row).collect();
+            print(
+                if text.is_empty() {
+                    "No sessions yet".into()
+                } else {
+                    text.join("\n")
+                },
+                json!(recent),
+            );
+        }
+        Action::RecordEnd { state, session } => {
+            let clean = std::env::var("SERVICE_RESULT").is_ok_and(|r| r == "success");
+            History::new(&state).ended(&session, clean)?;
         }
         Action::Logs { follow, lines } => {
             ensure!(

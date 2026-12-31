@@ -64,13 +64,26 @@ pub fn stop() -> Result<()> {
     Ok(())
 }
 
+/// Quote one word for a systemd command line, where `%` and `$` are special.
+fn quote(word: &str) -> String {
+    let escaped = word
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
 /// Run `command` as the service. It keeps running after the terminal closes.
-pub fn run(description: &str, command: &[String]) -> Result<()> {
+/// systemd runs `after` when it ends, however it ends.
+pub fn run(description: &str, command: &[String], after: &[String]) -> Result<()> {
+    let after: Vec<_> = after.iter().map(|w| quote(w)).collect();
     let out = Command::new("systemd-run")
         .args(["--user", "--quiet", "--collect", "--service-type=exec"])
         .arg(format!("--unit={NAME}"))
         .arg(format!("--description={description}"))
         .arg("--property=TimeoutStopSec=60")
+        .arg(format!("--property=ExecStopPost={}", after.join(" ")))
         .arg("--")
         .args(command)
         .output()
@@ -93,4 +106,12 @@ pub fn tail(lines: usize) -> String {
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn systemd_words_are_quoted() {
+        assert_eq!(super::quote(r#"/a b/50%/$x"\"#), r#""/a b/50%%/$$x\"\\""#);
+    }
 }
