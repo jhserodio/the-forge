@@ -17,13 +17,16 @@ Set the rules before writing application code, in proportion to a project with o
 
 The adopted rules live in [GOVERNANCE.md](../../GOVERNANCE.md), [docs/governance](../governance/) and [docs/development](../development/).
 
+## Contribution rights
+
+Contributions are certified with the Developer Certificate of Origin 1.1 (`git commit -s`); no CLA is used. A DCO grants no relicensing rights, so changing the license later needs the contributors' agreement. Decided by the founder on 2026-12-31.
+
 ## Bootstrap exception
 
 As the founding process, this RFC was approved directly by the founder without a prior issue or review period. The initial commit goes straight to `main`.
 
 ## Open questions
 
-- Confirm DCO as the contribution mechanism (instead of a CLA). A DCO grants no relicensing rights.
 - Private channel for security and conduct reports.
 - RFC review periods and maintainer delegation procedures.
 - CI tooling, test thresholds and release tooling.

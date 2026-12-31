@@ -12,4 +12,4 @@ All project communication is in English. AI assistance is allowed under the [AI 
 
 ## Contribution rights
 
-Contributions are accepted under `AGPL-3.0-or-later`, certified with the [Developer Certificate of Origin 1.1](https://developercertificate.org/). The DCO is **proposed and pending the founder's confirmation**; no external contributions are accepted until it is confirmed.
+Contributions are accepted under `AGPL-3.0-or-later`, certified with the [Developer Certificate of Origin 1.1](https://developercertificate.org/). Every commit must carry a `Signed-off-by` line (`git commit -s`). No Contributor License Agreement is required.
