@@ -25,5 +25,5 @@ The Forge installs, controls and monitors local AI models. What does not serve t
 
 ## Implementation record
 
-- The removed code is in the git history: the agent in `dbcc0e8`, voice in `29ca423`, Herdr in `c710364`.
+- The removed code is in the git history: the agent in "add the coding agent on the active model", voice in "control The Forge by voice", Herdr in "open Herdr panes and configure OpenCode".
 - A configuration that still has a `[voice]` section is refused with the name of the section; remove it.

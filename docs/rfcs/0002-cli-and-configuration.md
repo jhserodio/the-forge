@@ -37,4 +37,4 @@ Model ids, aliases, repositories and file names are restricted to safe character
 
 ## Implementation record
 
-`src/config.rs`, `src/paths.rs`, `src/doctor.rs`, `src/main.rs`, `tests/cli.rs`, `.github/workflows/ci.yml`. The workflow has not run yet because the repository has no remote.
+`src/config.rs`, `src/paths.rs`, `src/doctor.rs`, `src/main.rs`, `tests/cli.rs`, `.github/workflows/ci.yml`.

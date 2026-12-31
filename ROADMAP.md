@@ -21,5 +21,5 @@ Each item is an RFC with its own status in [the RFC index](docs/rfcs/README.md):
 
 ## Later
 
-- First tagged release and public repository.
+- First tagged release.
 - Additional engines.
