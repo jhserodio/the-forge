@@ -6,7 +6,7 @@ use std::{path::PathBuf, process::ExitCode};
 use the_forge::{
     config,
     config::Config,
-    doctor,
+    dashboard, doctor,
     history::{self, History, Session},
     lifecycle::{self, Forge},
     monitor::{self, Monitor},
@@ -58,6 +58,8 @@ enum Action {
     Wake,
     /// Show the active model and what the machine is using
     Status,
+    /// Live screen with the model, the machine and keys to operate them
+    Dashboard,
     /// Show the engine's log
     Logs {
         #[arg(long, short)]
@@ -156,9 +158,7 @@ fn main() -> ExitCode {
 
 /// One row of `forge history`, in local time.
 fn row(s: &Session) -> String {
-    let start = jiff::Timestamp::from_second(s.started_at as i64)
-        .map(|t| t.to_zoned(jiff::tz::TimeZone::system()))
-        .map_or_else(|_| "?".into(), |t| t.strftime("%Y-%m-%d %H:%M").to_string());
+    let start = lifecycle::local_time(s.started_at, "%Y-%m-%d %H:%M");
     let end = match s.ended_at {
         None if s.outcome == history::Outcome::Running => Some(lifecycle::now()),
         end => end,
@@ -291,6 +291,7 @@ fn run(cli: Cli) -> Result<()> {
             let s = monitor.snapshot(&forge)?;
             print(monitor::text(&s), json!(s));
         }
+        Action::Dashboard => dashboard::run(path)?,
         Action::History { lines, model } => {
             let forge = Forge::new(Config::read(&path)?);
             // Without systemd the past is still readable.

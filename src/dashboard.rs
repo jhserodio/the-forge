@@ -1,0 +1,781 @@
+//! `forge dashboard`: the active model and the machine, live, with keys to operate them.
+use crate::{
+    config::Config,
+    lifecycle::{Forge, local_time},
+    monitor::{self, GIB, Monitor, Snapshot, State, duration, usage},
+    unit,
+};
+use anyhow::{Context, Result, ensure};
+use ratatui::{
+    DefaultTerminal, Frame,
+    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Style, Stylize},
+    text::{Line, Span},
+    widgets::{Block, List, ListState, Paragraph, RenderDirection, Row, Sparkline, Table},
+};
+use std::{
+    fs::File,
+    io::{IsTerminal, Read, Seek},
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const ACCENT: Color = Color::Indexed(208);
+const KEYS: &str = "↑↓ choose  Enter start  x stop  z sleep  w wake  l log  q quit";
+const LOG_LINES: usize = 200;
+
+#[derive(Debug, Clone, Default)]
+pub struct Entry {
+    pub id: String,
+    pub description: String,
+    pub installed: bool,
+}
+/// Everything collected in the background about once a second.
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    pub snapshot: Option<Snapshot>,
+    pub models: Vec<Entry>,
+    pub log: Vec<String>,
+    pub error: Option<String>,
+}
+/// What a key asks for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    Nothing,
+    Quit,
+    /// Run `forge` with these arguments.
+    Run(Vec<String>),
+}
+#[derive(Default)]
+pub struct App {
+    pub view: View,
+    selected: usize,
+    /// The user has moved the selection, so it no longer follows the active model.
+    moved: bool,
+    pub show_log: bool,
+    /// The operation in progress and for how long.
+    pub busy: Option<(String, Instant)>,
+    /// How the last operation ended.
+    pub result: Option<(bool, String)>,
+}
+
+impl App {
+    pub fn update(&mut self, view: View) {
+        self.view = view;
+        let active = self.view.snapshot.as_ref().and_then(|s| s.active.as_ref());
+        if !self.moved
+            && let Some(active) = active
+            && let Some(i) = self.view.models.iter().position(|m| m.id == active.id)
+        {
+            self.selected = i;
+        }
+        self.selected = self.selected.min(self.view.models.len().saturating_sub(1));
+    }
+    pub fn key(&mut self, key: KeyCode) -> Step {
+        let run = |args: &[&str]| Step::Run(args.iter().map(ToString::to_string).collect());
+        let step = match key {
+            KeyCode::Char('q') | KeyCode::Esc => return Step::Quit,
+            KeyCode::Char('l') => {
+                self.show_log = !self.show_log;
+                return Step::Nothing;
+            }
+            KeyCode::Up | KeyCode::Down => {
+                self.moved = true;
+                self.selected = match key {
+                    KeyCode::Up => self.selected.saturating_sub(1),
+                    _ => (self.selected + 1).min(self.view.models.len().saturating_sub(1)),
+                };
+                return Step::Nothing;
+            }
+            KeyCode::Enter => match self.view.models.get(self.selected) {
+                Some(model) => run(&["start", &model.id]),
+                None => return Step::Nothing,
+            },
+            KeyCode::Char('x') => run(&["stop"]),
+            KeyCode::Char('z') => run(&["sleep"]),
+            KeyCode::Char('w') => run(&["wake"]),
+            _ => return Step::Nothing,
+        };
+        if let Some((what, _)) = &self.busy {
+            self.result = Some((false, format!("wait for `forge {what}` to finish")));
+            return Step::Nothing;
+        }
+        step
+    }
+    pub fn started(&mut self, args: &[String]) {
+        self.busy = Some((args.join(" "), Instant::now()));
+        self.result = None;
+    }
+    pub fn finished(&mut self, ok: bool, output: &str) {
+        self.busy = None;
+        let lines = || output.lines().map(str::trim).filter(|l| !l.is_empty());
+        let line = if ok {
+            lines().next_back()
+        } else {
+            // An error may be followed by the engine's log, which has its own screen.
+            lines()
+                .find_map(|l| l.strip_prefix("error: "))
+                .or_else(|| lines().next())
+        };
+        self.result = Some((ok, line.unwrap_or("no answer").into()));
+    }
+}
+
+/// A log line without colour codes, which would be drawn as text.
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // Skip `ESC [ … letter`.
+            chars.by_ref().find(char::is_ascii_alphabetic);
+        } else if c == '\t' {
+            out.push(' ');
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn panel(title: impl Into<String>) -> Block<'static> {
+    Block::bordered()
+        .border_style(Style::new().dark_gray())
+        .title(Span::from(format!(" {} ", title.into())).fg(ACCENT).bold())
+}
+/// `Label    ███░░░  value`
+fn gauge(label: &str, part: Option<f64>, width: u16, value: String) -> Line<'static> {
+    let width = usize::from(width);
+    let full = (part.unwrap_or(0.).clamp(0., 1.) * width as f64).round() as usize;
+    Line::from(vec![
+        Span::from(format!("{label:<9}")).dark_gray(),
+        Span::from("█".repeat(full)).fg(ACCENT),
+        Span::from("░".repeat(width - full)).dark_gray(),
+        Span::from(format!(" {value}")),
+    ])
+}
+fn fact(label: &str, value: String) -> Line<'static> {
+    Line::from(vec![
+        Span::from(format!("{label:<9}")).dark_gray(),
+        Span::from(value),
+    ])
+}
+fn ratio(used: Option<u64>, total: Option<u64>) -> Option<f64> {
+    let total = total.filter(|t| *t > 0)?;
+    Some(used? as f64 / total as f64)
+}
+/// The room left for a bar beside its label and value.
+fn bar_width(area: Rect) -> u16 {
+    area.width.saturating_sub(30).clamp(4, 24)
+}
+
+fn draw_model(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
+    let Some(m) = model else {
+        let text = vec![
+            Line::from("Nothing is running".bold()),
+            Line::from("Choose a model and press Enter").dark_gray(),
+        ];
+        f.render_widget(Paragraph::new(text).block(panel("Model")), area);
+        return;
+    };
+    let bar = bar_width(area);
+    let color = match m.state {
+        State::Writing | State::Reading => Color::Green,
+        State::Loading => Color::Yellow,
+        State::NotAnswering => Color::Red,
+        State::Idle | State::Asleep => Color::Reset,
+    };
+    let mut lines = vec![
+        Line::from(vec![
+            Span::from(m.state.text()).fg(color).bold(),
+            Span::from(format!("  up {}", duration(m.uptime_seconds))),
+        ]),
+        fact("Endpoint", m.endpoint.clone()),
+    ];
+    if m.state == State::Loading {
+        let part = m.load_percent.map(|p| p / 100.);
+        let text = m.load_percent.map_or("?".into(), |p| format!("{p:.0}%"));
+        lines.push(gauge("Loading", part, bar, text));
+    } else {
+        let used = m.context_used.unwrap_or(0);
+        let text = m
+            .context_size
+            .map_or("?".into(), |size| format!("{used} / {size}"));
+        lines.push(gauge(
+            "Context",
+            ratio(Some(used), m.context_size),
+            bar,
+            text,
+        ));
+        lines.push(fact(
+            "Requests",
+            format!("{} running, {} waiting", m.running, m.waiting),
+        ));
+        if let Some(t) = &m.totals {
+            lines.push(fact(
+                "Served",
+                format!("{} requests, {} tokens", t.requests, t.output_tokens),
+            ));
+        }
+    }
+    f.render_widget(
+        Paragraph::new(lines).block(panel(format!("{} · {}", m.id, m.alias))),
+        area,
+    );
+}
+
+fn draw_speed(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
+    let block = panel("Tokens per second, last minute");
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let Some(m) = model else { return };
+    let [text, chart] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+    let show = |v: Option<f64>| v.map_or("–".into(), |v| format!("{v:.0}"));
+    let facts = Line::from(vec![
+        Span::from("now ").dark_gray(),
+        Span::from(show(m.tokens_per_second)).bold(),
+        Span::from("  reading ").dark_gray(),
+        Span::from(show(m.prompt_tokens_per_second)),
+        Span::from("  best ").dark_gray(),
+        Span::from(show(m.best_tokens_per_second)),
+    ]);
+    f.render_widget(facts, text);
+    // Newest first, drawn from the right.
+    let data = m.speed_history.iter().rev().take(60);
+    let bars: Vec<u64> = data.map(|v| v.max(0.).round() as u64).collect();
+    f.render_widget(
+        Sparkline::default()
+            .data(bars)
+            .direction(RenderDirection::RightToLeft)
+            .style(Style::new().fg(ACCENT)),
+        chart,
+    );
+}
+
+fn draw_requests(f: &mut Frame, area: Rect, model: Option<&monitor::Model>) {
+    let rows = model.iter().flat_map(|m| &m.requests).map(|r| {
+        Row::new([
+            local_time(r.at, "%H:%M"),
+            r.prompt_tokens.to_string(),
+            r.output_tokens.to_string(),
+            r.tokens_per_second
+                .map_or("–".into(), |v| format!("{v:.0}")),
+            format!("{:.1}s", r.seconds),
+            r.finish.clone(),
+        ])
+    });
+    // Exactly what half of an 80-column terminal holds.
+    let widths = [5, 6, 5, 5, 6, 6].map(Constraint::Length);
+    let head = Row::new(["at", "read", "wrote", "tok/s", "time", "end"]).dark_gray();
+    f.render_widget(
+        Table::new(rows, widths)
+            .header(head)
+            .block(panel("Recent requests")),
+        area,
+    );
+}
+
+fn draw_models(f: &mut Frame, area: Rect, app: &App) {
+    let active = app.view.snapshot.as_ref().and_then(|s| s.active.as_ref());
+    let items = app.view.models.iter().map(|m| {
+        let mark = if active.is_some_and(|a| a.id == m.id) {
+            "● "
+        } else {
+            "  "
+        };
+        let mut line = vec![Span::from(mark).fg(ACCENT), Span::from(m.id.clone()).bold()];
+        if m.installed {
+            line.push(Span::from(format!("  {}", m.description)));
+        } else {
+            line.push(Span::from("  not installed").yellow());
+        }
+        Line::from(line)
+    });
+    let list = List::new(items)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::new().reversed())
+        .block(panel("Models"));
+    let mut state = ListState::default().with_selected(Some(app.selected));
+    f.render_stateful_widget(list, area, &mut state);
+}
+
+fn draw_machine(f: &mut Frame, area: Rect, s: &Snapshot) {
+    let bar = bar_width(area);
+    let m = &s.machine;
+    let percent = |v: Option<f64>| v.map_or("?".into(), |v| format!("{v:.0}%"));
+    let mut lines = vec![];
+    for g in &m.gpus {
+        let number = |v: Option<f64>| v.map_or("?".into(), |v| format!("{v:.0}"));
+        lines.push(gauge(
+            "VRAM",
+            ratio(g.memory_used, g.memory_total),
+            bar,
+            usage(g.memory_used, g.memory_total),
+        ));
+        lines.push(gauge(
+            "GPU",
+            g.busy_percent.map(|p| p / 100.),
+            bar,
+            percent(g.busy_percent),
+        ));
+        lines.push(fact(
+            "",
+            format!(
+                "{} °C  {} / {} W",
+                number(g.celsius),
+                number(g.watts),
+                number(g.watts_limit)
+            ),
+        ));
+    }
+    let used = m
+        .memory_total
+        .zip(m.memory_available)
+        .map(|(t, a)| t.saturating_sub(a));
+    let cpu = m.cpu_percent;
+    lines.push(gauge("CPU", cpu.map(|p| p / 100.), bar, percent(cpu)));
+    lines.push(gauge(
+        "Memory",
+        ratio(used, m.memory_total),
+        bar,
+        usage(used, m.memory_total),
+    ));
+    lines.push(gauge(
+        "Swap",
+        ratio(m.swap_used, m.swap_total),
+        bar,
+        usage(m.swap_used, m.swap_total),
+    ));
+    let disk = m
+        .disk_total
+        .zip(m.disk_free)
+        .map(|(t, f)| t.saturating_sub(f));
+    lines.push(gauge(
+        "Disk",
+        ratio(disk, m.disk_total),
+        bar,
+        usage(disk, m.disk_total),
+    ));
+    if let Some(a) = s.active.as_ref().filter(|a| !a.gpu_parts.is_empty()) {
+        lines.push(Line::from("In VRAM").dark_gray());
+        let total: u64 = a.gpu_parts.values().sum();
+        for (name, bytes) in &a.gpu_parts {
+            let text = format!("{:.1} GiB", *bytes as f64 / GIB as f64);
+            lines.push(gauge(
+                &format!(" {name}"),
+                ratio(Some(*bytes), Some(total)),
+                bar,
+                text,
+            ));
+        }
+    }
+    f.render_widget(Paragraph::new(lines).block(panel("Machine")), area);
+}
+
+/// Warnings, errors and the operation in progress, one per line.
+fn notes(app: &App) -> Vec<Line<'static>> {
+    let mut all = vec![];
+    if let Some((what, since)) = &app.busy {
+        let text = format!("forge {what} … {}", duration(since.elapsed().as_secs()));
+        all.push(Line::from(text).fg(ACCENT));
+    }
+    if let Some((ok, text)) = &app.result {
+        let line = Line::from(text.clone());
+        all.push(if *ok { line.green() } else { line.red() });
+    }
+    if let Some(e) = &app.view.error {
+        all.push(Line::from(format!("error: {e}")).red());
+    }
+    let warnings = app.view.snapshot.iter().flat_map(|s| &s.warnings);
+    all.extend(warnings.map(|w| Line::from(format!("warning: {w}")).yellow()));
+    all
+}
+
+pub fn draw(f: &mut Frame, app: &App) {
+    let notes = notes(app);
+    let [head, body, foot, keys] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(notes.len().min(4) as u16),
+        Constraint::Length(1),
+    ])
+    .areas(f.area());
+    let snapshot = app.view.snapshot.as_ref();
+    let clock = snapshot.map_or(String::new(), |s| local_time(s.at, "%H:%M:%S "));
+    f.render_widget(Line::from(" THE FORGE").fg(ACCENT).bold(), head);
+    f.render_widget(Line::from(clock).right_aligned().dark_gray(), head);
+    f.render_widget(Paragraph::new(notes), foot);
+    f.render_widget(Line::from(KEYS).dark_gray(), keys);
+
+    if app.show_log {
+        let room = usize::from(body.height.saturating_sub(2));
+        let skip = app.view.log.len().saturating_sub(room);
+        let lines: Vec<_> = app.view.log[skip..]
+            .iter()
+            .map(|l| Line::from(l.as_str()))
+            .collect();
+        f.render_widget(Paragraph::new(lines).block(panel("Engine log")), body);
+        return;
+    }
+    let Some(s) = snapshot else {
+        f.render_widget(
+            Paragraph::new("Reading the machine…").block(panel("Model")),
+            body,
+        );
+        return;
+    };
+    let model = s.active.as_ref();
+    let list = (app.view.models.len() as u16 + 2).min(10);
+    if f.area().width >= 76 && f.area().height >= 18 {
+        let [left, right] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(body);
+        let [top, middle, bottom] = Layout::vertical([
+            Constraint::Length(7),
+            Constraint::Length(7),
+            Constraint::Min(0),
+        ])
+        .areas(left);
+        draw_model(f, top, model);
+        draw_speed(f, middle, model);
+        draw_requests(f, bottom, model);
+        let [top, bottom] =
+            Layout::vertical([Constraint::Length(list), Constraint::Min(0)]).areas(right);
+        draw_models(f, top, app);
+        draw_machine(f, bottom, s);
+    } else if f.area().width >= 40 && f.area().height >= 14 {
+        let [top, middle, bottom] = Layout::vertical([
+            Constraint::Length(list),
+            Constraint::Length(7),
+            Constraint::Min(0),
+        ])
+        .areas(body);
+        draw_models(f, top, app);
+        draw_model(f, middle, model);
+        draw_machine(f, bottom, s);
+    } else {
+        // Too small for panels: the choice first, then the text of `forge status`.
+        let chosen = app.view.models.get(app.selected);
+        let choice = chosen.map_or(String::new(), |m| format!("▸ {}\n", m.id));
+        f.render_widget(Paragraph::new(choice + &monitor::text(s)), body);
+    }
+}
+
+fn look(config: &Path, monitor: &mut Monitor, log: bool) -> View {
+    let mut view = View::default();
+    // Read again each time: an update changes the file.
+    let collected = Config::read(config).and_then(|cfg| {
+        for (id, m) in &cfg.models {
+            view.models.push(Entry {
+                id: id.clone(),
+                description: m.description.clone(),
+                installed: cfg.installed(&m.source)?.is_some(),
+            });
+        }
+        monitor.snapshot(&Forge::new(cfg))
+    });
+    match collected {
+        Ok(snapshot) => view.snapshot = Some(snapshot),
+        Err(e) => view.error = Some(format!("{e:#}")),
+    }
+    if log {
+        view.log = unit::tail(LOG_LINES).lines().map(plain).collect();
+    }
+    view
+}
+
+/// A `forge` command running beside the screen. It goes on if the dashboard is closed.
+struct Operation {
+    child: Child,
+    output: File,
+}
+impl Operation {
+    fn start(config: &Path, args: &[String]) -> Result<Self> {
+        let output = tempfile::tempfile()?;
+        let child = Command::new(std::env::current_exe()?)
+            .arg("--config")
+            .arg(config)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output.try_clone()?)
+            // Closing the terminal must not interrupt it halfway.
+            .process_group(0)
+            .spawn()
+            .context("could not run forge")?;
+        Ok(Self { child, output })
+    }
+    /// Whether it succeeded and what it printed, once it has ended.
+    fn poll(&mut self) -> Result<Option<(bool, String)>> {
+        let Some(status) = self.child.try_wait()? else {
+            return Ok(None);
+        };
+        let mut text = vec![];
+        self.output.rewind()?;
+        self.output.read_to_end(&mut text)?;
+        let text = String::from_utf8_lossy(&text).into_owned();
+        Ok(Some((status.success(), text)))
+    }
+}
+
+fn operate(
+    terminal: &mut DefaultTerminal,
+    config: &Path,
+    views: &mpsc::Receiver<View>,
+    log: &AtomicBool,
+) -> Result<()> {
+    let mut app = App::default();
+    let mut operation: Option<Operation> = None;
+    loop {
+        while let Ok(view) = views.try_recv() {
+            app.update(view);
+        }
+        if let Some(running) = &mut operation
+            && let Some((ok, text)) = running.poll()?
+        {
+            app.finished(ok, &text);
+            operation = None;
+        }
+        terminal.draw(|f| draw(f, &app))?;
+        if !event::poll(Duration::from_millis(200))? {
+            continue;
+        }
+        let Event::Key(key) = event::read()? else {
+            continue;
+        };
+        if key.kind != KeyEventKind::Press {
+            continue;
+        }
+        match app.key(key.code) {
+            Step::Quit => return Ok(()),
+            Step::Nothing => {}
+            Step::Run(args) => match Operation::start(config, &args) {
+                Ok(new) => {
+                    app.started(&args);
+                    operation = Some(new);
+                }
+                Err(e) => app.finished(false, &format!("{e:#}")),
+            },
+        }
+        log.store(app.show_log, Ordering::Relaxed);
+    }
+}
+
+/// Show the dashboard until the user leaves. Leaving never stops the model.
+pub fn run(config: PathBuf) -> Result<()> {
+    ensure!(
+        std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
+        "the dashboard needs a terminal; `forge status` prints the same information"
+    );
+    // Explain a bad configuration before taking over the screen.
+    Config::read(&config)?;
+    let (send, views) = mpsc::channel();
+    let log = Arc::new(AtomicBool::new(false));
+    {
+        let (config, log) = (config.clone(), log.clone());
+        thread::spawn(move || {
+            let mut monitor = Monitor::default();
+            while send
+                .send(look(&config, &mut monitor, log.load(Ordering::Relaxed)))
+                .is_ok()
+            {
+                thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+    let mut terminal = ratatui::init();
+    let result = operate(&mut terminal, &config, &views, &log);
+    ratatui::restore();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{history::Totals, monitor::Machine};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn screen(app: &App, width: u16, height: u16) -> String {
+        let mut t = Terminal::new(TestBackend::new(width, height)).unwrap();
+        t.draw(|f| draw(f, app)).unwrap();
+        t.backend().to_string()
+    }
+    fn model(state: State) -> monitor::Model {
+        monitor::Model {
+            id: "two".into(),
+            alias: "model-two".into(),
+            backend: "basalt".into(),
+            endpoint: "http://127.0.0.1:8080/v1".into(),
+            started_at: 0,
+            uptime_seconds: 65,
+            state,
+            load_percent: Some(44.),
+            tokens_per_second: Some(319.6),
+            prompt_tokens_per_second: Some(4200.),
+            best_tokens_per_second: Some(386.2),
+            context_used: Some(567),
+            context_size: Some(32768),
+            running: 1,
+            waiting: 2,
+            totals: Some(Totals {
+                requests: 3,
+                prompt_tokens: 40,
+                output_tokens: 1500,
+            }),
+            speed_history: vec![0., 100., 300.],
+            requests: vec![monitor::Request {
+                at: 0,
+                seconds: 5.1,
+                prompt_tokens: 31,
+                output_tokens: 1500,
+                tokens_per_second: Some(294.3),
+                finish: "length".into(),
+            }],
+            gpu_parts: [("experts".to_owned(), 9 * GIB), ("kv".to_owned(), GIB)].into(),
+        }
+    }
+    fn app(active: Option<monitor::Model>) -> App {
+        let entry = |id: &str, installed| Entry {
+            id: id.into(),
+            description: format!("about {id}"),
+            installed,
+        };
+        let mut app = App::default();
+        app.update(View {
+            snapshot: Some(Snapshot {
+                at: 0,
+                active,
+                machine: Machine {
+                    gpus: vec![monitor::Gpu {
+                        name: "Card".into(),
+                        memory_used: Some(14 * GIB),
+                        memory_total: Some(16 * GIB),
+                        busy_percent: Some(99.),
+                        celsius: Some(57.),
+                        watts: Some(194.),
+                        watts_limit: Some(300.),
+                    }],
+                    memory_total: Some(60 * GIB),
+                    memory_available: Some(22 * GIB),
+                    ..Machine::default()
+                },
+                warnings: vec!["2.0 GiB of swap in use".into()],
+            }),
+            models: vec![
+                entry("one", true),
+                entry("two", true),
+                entry("three", false),
+            ],
+            ..View::default()
+        });
+        app
+    }
+    fn has(screen: &str, parts: &[&str]) {
+        for part in parts {
+            assert!(screen.contains(part), "missing {part:?} in\n{screen}");
+        }
+    }
+
+    #[test]
+    fn an_active_model_fills_every_panel() {
+        // 80 × 24 is the size terminals open with.
+        for (width, height) in [(80, 24), (120, 40)] {
+            let s = screen(&app(Some(model(State::Writing))), width, height);
+            has(
+                &s,
+                &[
+                    "two · model-two",
+                    "writing  up 1m05s",
+                    "567 / 32768",
+                    "1 running, 2 waiting",
+                    "3 requests, 1500 tokens",
+                    "now 320  reading 4200  best 386",
+                    "▸ ● two  about two",
+                    "three  not installed",
+                    "14.0 / 16.0 GiB",
+                    "57 °C  194 / 300 W",
+                    "38.0 / 60.0 GiB",
+                    "experts",
+                    "31     1500  294   5.1s   length",
+                    "warning: 2.0 GiB of swap in use",
+                    "Enter start",
+                ],
+            );
+        }
+    }
+    #[test]
+    fn idle_and_loading_say_so() {
+        has(
+            &screen(&app(None), 80, 24),
+            &["Nothing is running", "▸   one"],
+        );
+        let s = screen(&app(Some(model(State::Loading))), 80, 24);
+        has(&s, &["loading", "44%"]);
+        assert!(!s.contains("567 / 32768"));
+    }
+    #[test]
+    fn small_and_absurd_sizes_are_drawn() {
+        let app = app(Some(model(State::Idle)));
+        has(&screen(&app, 50, 20), &["two · model-two", "Machine"]);
+        has(&screen(&app, 38, 12), &["▸ two", "two (model-two) is idle"]);
+        for (w, h) in [(1, 1), (3, 2), (200, 3), (10, 60), (76, 18)] {
+            screen(&app, w, h);
+        }
+        screen(&App::default(), 80, 24);
+    }
+    #[test]
+    fn keys_choose_and_operate() {
+        let mut a = app(Some(model(State::Idle)));
+        let run = |args: &[&str]| Step::Run(args.iter().map(ToString::to_string).collect());
+        assert_eq!(a.key(KeyCode::Enter), run(&["start", "two"]));
+        a.key(KeyCode::Up);
+        a.key(KeyCode::Up);
+        // The choice stays while the screen refreshes.
+        a.update(app(Some(model(State::Idle))).view);
+        assert_eq!(a.key(KeyCode::Enter), run(&["start", "one"]));
+        for _ in 0..9 {
+            a.key(KeyCode::Down);
+        }
+        assert_eq!(a.key(KeyCode::Enter), run(&["start", "three"]));
+        assert_eq!(a.key(KeyCode::Char('x')), run(&["stop"]));
+        assert_eq!(a.key(KeyCode::Char('z')), run(&["sleep"]));
+        assert_eq!(a.key(KeyCode::Char('w')), run(&["wake"]));
+        assert_eq!(a.key(KeyCode::Char('q')), Step::Quit);
+        assert_eq!(App::default().key(KeyCode::Enter), Step::Nothing);
+    }
+    #[test]
+    fn one_operation_at_a_time_and_its_result_is_shown() {
+        let mut a = app(None);
+        a.started(&["start".into(), "one".into()]);
+        has(&screen(&a, 80, 24), &["forge start one … 0s"]);
+        assert_eq!(a.key(KeyCode::Char('x')), Step::Nothing);
+        has(&screen(&a, 80, 24), &["wait for `forge start one`"]);
+        a.finished(true, "warning: something\none is ready at http://x (1s)\n");
+        has(&screen(&a, 80, 24), &["one is ready at http://x (1s)"]);
+        a.finished(false, "error: one did not start: it exited:\nlong log\n");
+        let s = screen(&a, 80, 24);
+        has(&s, &["one did not start: it exited:"]);
+        assert!(!s.contains("long log"));
+    }
+    #[test]
+    fn the_log_shows_its_end_without_colour_codes() {
+        let mut a = app(None);
+        a.view.log = (0..100)
+            .map(|i| plain(&format!("\x1b[32mline {i}\x1b[0m\r")))
+            .collect();
+        a.key(KeyCode::Char('l'));
+        let s = screen(&a, 80, 24);
+        has(&s, &["Engine log", "line 99"]);
+        assert!(!s.contains("[32m") && !s.contains("line 10 "));
+        a.key(KeyCode::Char('l'));
+        has(&screen(&a, 80, 24), &["Machine"]);
+    }
+}

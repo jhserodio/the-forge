@@ -48,6 +48,13 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// A moment in the user's time zone.
+pub fn local_time(at: u64, format: &str) -> String {
+    jiff::Timestamp::from_second(at as i64)
+        .map(|t| t.to_zoned(jiff::tz::TimeZone::system()))
+        .map_or_else(|_| "?".into(), |t| t.strftime(format).to_string())
+}
+
 fn now_millis() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
-const GIB: u64 = 1 << 30;
+pub const GIB: u64 = 1 << 30;
 const HOT_CELSIUS: f64 = 85.;
 const LOW_MEMORY: u64 = 4 * GIB;
 const LOW_DISK: u64 = 20 * GIB;
@@ -64,6 +64,8 @@ pub struct Model {
     pub state: State,
     pub load_percent: Option<f64>,
     pub tokens_per_second: Option<f64>,
+    /// How fast it reads prompts.
+    pub prompt_tokens_per_second: Option<f64>,
     pub best_tokens_per_second: Option<f64>,
     pub context_used: Option<u64>,
     pub context_size: Option<u64>,
@@ -123,6 +125,7 @@ fn parse_metrics(model: &mut Model, m: &Value) {
     };
     model.load_percent = live["load"]["percent"].as_f64();
     model.tokens_per_second = live["tok_s"].as_f64();
+    model.prompt_tokens_per_second = live["prefill_tok_s_mean"].as_f64();
     model.best_tokens_per_second = m["best"]["decode"]["tok_s"].as_f64();
     model.context_used = live["kv"]["used_tokens"].as_u64();
     model.context_size = m["engine"]["context"].as_u64();
@@ -171,6 +174,7 @@ fn model(active: &Active) -> Model {
         state: State::NotAnswering,
         load_percent: None,
         tokens_per_second: None,
+        prompt_tokens_per_second: None,
         best_tokens_per_second: None,
         context_used: None,
         context_size: None,

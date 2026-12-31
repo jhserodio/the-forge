@@ -1,7 +1,7 @@
 # RFC-0008: Terminal dashboard
 
 ## Metadata
-- Status: Planned
+- Status: Implemented
 - Created: 2026-12-31
 - Related: requirement R6; RFC-0007
 
@@ -18,5 +18,15 @@
 
 ## Tasks
 
-- [ ] Drawing, input and background operations.
-- [ ] Tests of the drawn screen: idle, active, loading, small terminal; key handling.
+- [x] Drawing, input and background operations.
+- [x] Tests of the drawn screen: idle, active, loading, small terminal; key handling.
+
+## Implementation record
+
+`src/dashboard.rs`, `forge dashboard`, `tests/dashboard.rs`.
+
+- Data is collected in the background about once a second; keys and drawing never wait for it.
+- Closing the terminal does not interrupt an operation in progress. The dashboard accepts one at a time.
+- Drawn-screen tests cover active, idle, loading, failure, the log and sizes from 1 × 1 up. One test runs the program in a real pseudo-terminal, starts a model with the keyboard, leaves, and checks that the model is still there.
+- Verified on 2026-12-31 with model 04 on the GPU: start with progress, writing speed, log, sleep, stop, quit.
+- On a machine with 60 GiB of RAM, putting model 04 to sleep moved about 2.4 GiB of memory to swap. The dashboard shows this as a warning.
