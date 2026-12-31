@@ -17,7 +17,7 @@ The result is a report. Do not fix, sign, approve or merge.
 2. **Check what it promises.** Tie each acceptance criterion to a test or to something you observed. Go through the failure paths in [contracts.md](references/contracts.md) for the areas it touches. For a fixed bug, show that the new test fails without the fix when you can, in a separate worktree.
 3. **Check the rest:**
    - `make check` and `make test`, run by you, not taken from the description;
-   - English in everything that changed, including messages, workflow steps, fixtures and commits. Names, exact external data and protocol values stay as they are;
+   - English in everything that changed, including messages, workflow steps, fixtures and commits. `make language` gives hints, and misses some. Names, exact external data and protocol values stay as they are;
    - an accepted RFC when one is needed, and documents and changelog up to date;
    - compatibility of configuration, JSON output and stored files;
    - processes started without a shell, endpoints on loopback, no prompt or secret stored;
@@ -41,4 +41,4 @@ For a pull request, use the sections of the [template](../../../.github/PULL_REQ
 
 ## Example of a finding
 
-> **BLOCK** · `.github/workflows/ci.yml:18` · The step prints "Falha ao instalar" when the toolchain is missing. Project output is in English, and an outside contributor could not act on it. Use "Could not install the toolchain".
+> **BLOCK** · `.github/workflows/ci.yml:18` · The step prints "Falha ao instalar" when the toolchain is missing. Project output is in English, and an outside contributor could not act on it. Use "Could not install the toolchain". <!-- language-data: example of a finding -->
