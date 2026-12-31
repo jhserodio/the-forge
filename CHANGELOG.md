@@ -20,3 +20,6 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `Ctrl+C` in the dashboard asks: close and keep the model running, stop it and close, or cancel (RFC-0015).
 - The dashboard has the colours of the icon, and its bars go from blue to red as something runs out (RFC-0016).
 - The dashboard shows the version (RFC-0016).
+- `forge -C PROMPT -M MODEL`: ask a generator for files, with `-A` for pictures and SVG, options, sprites and JSON (RFC-0017).
+- Models have a type: `chat`, `generator` or `orchestrator`. `forge -M MODEL` describes one, or opens an orchestrator (RFC-0017).
+- `skills`: where the instructions for each type and each model are (RFC-0017).
