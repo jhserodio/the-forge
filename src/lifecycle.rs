@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     io::{IsTerminal, Write},
     net::TcpListener,
     path::PathBuf,
@@ -117,6 +117,27 @@ impl Forge {
             .open(dir.join("lifecycle.lock"))?;
         lock.try_lock().map_err(|_| anyhow!(BUSY))?;
         Ok(lock)
+    }
+
+    fn delivery(&self) -> Result<File> {
+        let path = self.cfg.state()?.join("delivery.lock");
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)?;
+        Ok(file)
+    }
+    /// Keep the active model until the result is dropped: a server forgets a job
+    /// as soon as it ends, before its files are saved.
+    pub fn deliver(&self) -> Result<File> {
+        let file = self.delivery()?;
+        file.lock_shared()?;
+        Ok(file)
+    }
+    fn delivering(&self) -> bool {
+        self.delivery()
+            .is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
     }
 
     /// The exact program and arguments a start would run.
@@ -318,7 +339,7 @@ impl Forge {
                 .map_or(120, |b| b.drain_timeout_seconds);
             let clock = Instant::now();
             // An engine that stops answering has nothing left to drain.
-            while let Ok(false) = engine.drain() {
+            while engine.drain().is_ok_and(|done| !done || self.delivering()) {
                 if clock.elapsed() >= Duration::from_secs(limit) {
                     engine.wake().context("could not resume requests")?;
                     bail!(

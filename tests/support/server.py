@@ -3,7 +3,7 @@
 
 `queue.json` in HOME is what `/queue` answers; `crash-server` makes it exit at once.
 Jobs work as in ComfyUI: `jobs.log` keeps what arrived, `picture.png` is what every job
-delivers, `job-error` makes jobs fail and `job-slow` keeps them running.
+delivers, `job-error` makes jobs fail `job-slow` keeps them running and `view-slow` delays the files.
 """
 import json, os, re, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,6 +55,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/api/view?"):
+            open(f"{home}/viewed", "w").close()
+            if os.path.exists(f"{home}/view-slow"):
+                time.sleep(0.7)
             return self.answer(open(f"{home}/picture.png", "rb").read())
         if self.path.startswith("/api/history/"):
             return self.answer(self.job())

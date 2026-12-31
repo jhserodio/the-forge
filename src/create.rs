@@ -457,11 +457,12 @@ fn submit(
     let backend = forge.cfg.backend(model);
     let engine = Engine::new(backend.port, backend.service());
     let mut attempt = 0;
-    let ticket = loop {
+    let (ticket, _delivery) = loop {
         attempt += 1;
         forge.start_in_turn(id)?;
+        let delivery = forge.deliver()?;
         match send(&engine, create, &mut job, files) {
-            Ok(ticket) => break ticket,
+            Ok(ticket) => break (ticket, delivery),
             // Another model may have entered between the start and the job.
             Err(e) if attempt < 3 && e.downcast_ref::<ureq::Transport>().is_some() => {}
             Err(e) => return Err(e),

@@ -302,6 +302,27 @@ fn ctrl_c_cancels_the_job_in_the_server() {
 }
 
 #[test]
+fn the_next_model_waits_for_the_files() {
+    let m = atelier();
+    m.write("view-slow", "");
+    let mut c = m.command(&["-C", "x", "-M", "art"]);
+    let c = c.current_dir(m.path(""));
+    let c = c.stdout(std::process::Stdio::piped());
+    let child = c.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    for _ in 0..200 {
+        if m.path("viewed").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // The job is over for the server, but its file is still on the way.
+    assert!(m.ok(&["start", "one"]).contains("art was stopped"));
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(m.path("arte/x.png").exists());
+}
+
+#[test]
 fn a_model_says_what_it_accepts() {
     let m = atelier();
     let d = m.json(&["-M", "art"]);
