@@ -1,4 +1,4 @@
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode};
@@ -9,7 +9,7 @@ use the_forge::{
     engine::Health,
     history::{self, History, Session},
     lifecycle::{self, Forge},
-    paths, unit,
+    paths, store, unit,
 };
 
 #[derive(Parser)]
@@ -98,6 +98,20 @@ enum ConfigAction {
 enum ModelAction {
     /// List configured models and whether their files are installed
     List,
+    /// Bring a file already on this machine into the store, after verifying it
+    Adopt {
+        /// Model id or alias
+        model: String,
+        file: PathBuf,
+        /// Duplicate the file instead of linking it
+        #[arg(long)]
+        copy: bool,
+    },
+    /// Read an installed file again and compare its SHA-256
+    Verify {
+        /// Model id or alias
+        model: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -296,6 +310,36 @@ fn run(cli: Cli) -> Result<()> {
             ensure!(
                 unit::journal(lines, follow).status()?.success(),
                 "journalctl failed"
+            );
+        }
+        Action::Models {
+            action: ModelAction::Adopt { model, file, copy },
+        } => {
+            let cfg = Config::read(&path)?;
+            let (id, m) = cfg.model(&model)?;
+            let (place, changed) = store::adopt(&cfg, &m.source, &file, copy)?;
+            let text = if changed {
+                "is installed"
+            } else {
+                "was already installed"
+            };
+            print(
+                format!("{id} {text}: {}", place.display()),
+                json!({"model": id, "file": place, "changed": changed}),
+            );
+        }
+        Action::Models {
+            action: ModelAction::Verify { model },
+        } => {
+            let cfg = Config::read(&path)?;
+            let (id, m) = cfg.model(&model)?;
+            let file = cfg
+                .installed(&m.source)?
+                .with_context(|| format!("{id} is not installed"))?;
+            store::verify(&file, &m.source)?;
+            print(
+                format!("{id} is intact: {}", file.display()),
+                json!({"model": id, "file": file, "ok": true}),
             );
         }
         Action::Models {

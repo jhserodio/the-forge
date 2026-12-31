@@ -8,3 +8,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge init`, `config`, `doctor` and `models list`, with JSON output (RFC-0002).
 - `forge start`, `stop`, `sleep`, `wake`, `status` and `logs`; one active model at a time (RFC-0003).
 - `forge history`: past sessions with duration, outcome and token totals (RFC-0004).
+- `forge models adopt` and `verify`: a store that does not depend on another repository (RFC-0005).
