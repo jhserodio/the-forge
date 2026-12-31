@@ -2,7 +2,7 @@
 use crate::{config::Service, history::Totals};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{io::Read, time::Duration};
 
 pub struct Engine {
     base: String,
@@ -50,7 +50,7 @@ impl Engine {
             .into_json()?)
     }
     /// The status code and body, whether or not the engine accepted.
-    fn post(&self, path: &str, body: Value, seconds: u64) -> Result<(u16, Value)> {
+    pub fn post(&self, path: &str, body: Value, seconds: u64) -> Result<(u16, Value)> {
         let sent = Self::agent(seconds)
             .post(&format!("{}{path}", self.base))
             .send_json(body);
@@ -60,6 +60,36 @@ impl Engine {
         };
         let status = response.status();
         Ok((status, response.into_json().unwrap_or(Value::Null)))
+    }
+    /// Send one file as a form. The answer, or the reason it was refused.
+    pub fn upload(&self, path: &str, name: &str, content: &[u8]) -> Result<Value> {
+        // Longer than any text a picture could hold by accident.
+        let mark = format!("the-forge-{:032x}", u128::from(std::process::id()) << 64);
+        let mut body = format!(
+            "--{mark}\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ntemp\r\n\
+             --{mark}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend(content);
+        body.extend(format!("\r\n--{mark}--\r\n").bytes());
+        Ok(Self::agent(60)
+            .post(&format!("{}{path}", self.base))
+            .set(
+                "Content-Type",
+                &format!("multipart/form-data; boundary={mark}"),
+            )
+            .send_bytes(&body)?
+            .into_json()?)
+    }
+    pub fn download(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>> {
+        let mut request = Self::agent(300).get(&format!("{}{path}", self.base));
+        for (key, value) in query {
+            request = request.query(key, value);
+        }
+        let mut content = vec![];
+        request.call()?.into_reader().read_to_end(&mut content)?;
+        Ok(content)
     }
     pub fn health(&self) -> Health {
         let path = self.service.as_ref().map_or("/health", |s| &s.health);

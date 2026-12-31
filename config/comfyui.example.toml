@@ -39,3 +39,22 @@ file = "split_files/vae/flux2-vae.safetensors"
 bytes = 336211292
 sha256 = "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
 path = "models/vae/flux2-vae.safetensors"
+
+# What `forge -C` may ask of it. Copy config/workflows to ~/.config/the-forge/ first.
+[models.images.create]
+workflow = "~/.config/the-forge/workflows/images.json"
+workflow_with_attachments = "~/.config/the-forge/workflows/images-edit.json"
+output = "save"
+prompt = "pos.text"
+seed = ["noise.noise_seed"]
+count = { inputs = ["latent.batch_size"], description = "options of the same request", min = 1, max = 4 }
+attachments = [ # `nodes` leave the workflow when the place is not used
+  { input = "ref1.image", nodes = ["ref1"] },
+  { input = "ref2.image", nodes = ["ref2"] },
+  { input = "ref3.image", nodes = ["ref3"] },
+  { input = "ref4.image", nodes = ["ref4"] },
+]
+
+[models.images.create.options]
+width = { inputs = ["sigmas.width", "latent.width"], choices = ["768", "832", "1024", "1216", "1344"] }
+height = { inputs = ["sigmas.height", "latent.height"], choices = ["768", "832", "1024", "1216", "1344"] }

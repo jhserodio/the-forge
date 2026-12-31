@@ -64,6 +64,31 @@ pub fn run(cfg: &Config, path: &Path) -> Vec<Check> {
             },
         ));
     }
+    for (id, m) in &cfg.orchestrators {
+        checks.push(Check::new(
+            format!("orchestrator {id}"),
+            paths::program(m.run[0].as_ref())
+                .map(|p| p.display().to_string())
+                .ok_or_else(|| format!("{} is not an executable program", m.run[0])),
+        ));
+    }
+    for (id, m) in cfg.models.iter().chain(&cfg.orchestrators) {
+        if let Some(create) = &m.create {
+            checks.push(Check::new(
+                format!("create {id}"),
+                create
+                    .check()
+                    .map(|()| "the workflow has every configured input".into())
+                    .map_err(|e| format!("{e:#}")),
+            ));
+        }
+        for skill in cfg.skills(m).iter().filter(|s| !s.is_file()) {
+            checks.push(Check::new(
+                format!("skill of {id}"),
+                Err(format!("{} does not exist", skill.display())),
+            ));
+        }
+    }
     checks.push(Check::new(
         "gpu",
         output(

@@ -68,6 +68,8 @@ pub struct Forge {
     pub cfg: Config,
 }
 
+const BUSY: &str = "another forge command is changing the active model";
+
 impl Forge {
     pub fn new(cfg: Config) -> Self {
         Self { cfg }
@@ -113,8 +115,7 @@ impl Forge {
             .truncate(false)
             .write(true)
             .open(dir.join("lifecycle.lock"))?;
-        lock.try_lock()
-            .map_err(|_| anyhow!("another forge command is changing the active model"))?;
+        lock.try_lock().map_err(|_| anyhow!(BUSY))?;
         Ok(lock)
     }
 
@@ -151,6 +152,18 @@ impl Forge {
         Ok(command)
     }
 
+    /// `start`, waiting for its turn when another command is changing the model.
+    pub fn start_in_turn(&self, name: &str) -> Result<Started> {
+        let clock = Instant::now();
+        loop {
+            match self.start(name, false) {
+                Err(e) if e.to_string() == BUSY && clock.elapsed() < Duration::from_secs(300) => {
+                    thread::sleep(Duration::from_millis(500));
+                }
+                result => return result,
+            }
+        }
+    }
     /// Make `name` the active model. Whatever was running leaves first.
     pub fn start(&self, name: &str, force: bool) -> Result<Started> {
         let (id, model) = self.cfg.model(name)?;

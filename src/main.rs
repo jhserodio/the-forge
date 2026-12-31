@@ -1,11 +1,16 @@
 use anyhow::{Context, Result, bail, ensure};
 use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
-use std::{io::IsTerminal, path::PathBuf, process::ExitCode};
+use std::{
+    io::IsTerminal,
+    os::unix::process::CommandExt,
+    path::PathBuf,
+    process::{Command, ExitCode},
+};
 use the_forge::{
     config,
-    config::Config,
-    dashboard, doctor,
+    config::{Config, Type},
+    create, dashboard, doctor,
     history::{self, History, Session},
     lifecycle::{self, Forge},
     monitor::{self, Monitor},
@@ -16,8 +21,11 @@ use the_forge::{
 #[command(
     name = "forge",
     version,
-    about = "Install, control and monitor local AI models",
-    after_help = "Without a command, forge opens the dashboard."
+    about = "Install, control and monitor local AI models, and create with them",
+    after_help = "Without a command, forge opens the dashboard.\n\n\
+        forge -M images                                   what the model accepts\n\
+        forge -C \"a knight, full body\" -M images         ask for a file\n\
+        forge -C \"from behind\" -M images -A [ a.png, b.svg ]   start from pictures"
 )]
 struct Cli {
     /// Configuration file [default: ~/.config/the-forge/forge.toml]
@@ -26,8 +34,34 @@ struct Cli {
     /// Print one JSON document instead of text
     #[arg(long, global = true)]
     json: bool,
+    #[command(flatten)]
+    ask: Ask,
     #[command(subcommand)]
     action: Option<Action>,
+}
+#[derive(clap::Args)]
+struct Ask {
+    /// Ask a generator for files; `-` reads the prompt from the standard input
+    #[arg(short = 'C', long, value_name = "PROMPT", num_args = 0..=1, default_missing_value = "", requires = "model")]
+    create: Option<String>,
+    /// Model id or alias. Alone: describe a generator, or open an orchestrator
+    #[arg(short = 'M', long)]
+    model: Option<String>,
+    /// A file, or a list such as [ a.png, b.svg ] with spaces inside the brackets
+    #[arg(short = 'A', long, value_name = "FILES", num_args = 1.., requires = "create")]
+    attachment: Vec<String>,
+    /// How many to make
+    #[arg(short = 'n', long, requires = "create")]
+    count: Option<u64>,
+    /// Folder for the files
+    #[arg(short, long, value_name = "FOLDER", requires = "create")]
+    output: Option<PathBuf>,
+    /// Name of the files, without extension [default: from the prompt]
+    #[arg(long, requires = "create")]
+    name: Option<String>,
+    /// Any other option of the model
+    #[arg(long, value_name = "OPTION=VALUE", requires = "create")]
+    set: Vec<String>,
 }
 #[derive(Subcommand)]
 enum Action {
@@ -215,8 +249,74 @@ fn place(pinned: &config::Pinned, changed: bool) -> String {
     format!("{text}: {}", pinned.place.display())
 }
 
+/// `forge -M` and `forge -C`.
+fn ask(cfg: Config, name: &str, ask: Ask, json: bool) -> Result<()> {
+    let found = cfg.orchestrators.get_key_value(name);
+    let (id, model) = match found {
+        Some((id, m)) => (id.as_str(), m),
+        None => cfg.model(name)?,
+    };
+    let Some(prompt) = ask.create else {
+        if json || model.run.is_empty() {
+            let d = create::describe(&cfg, id, model)?;
+            println!(
+                "{}",
+                if json {
+                    d.to_string()
+                } else {
+                    create::text(&d)
+                }
+            );
+            return Ok(());
+        }
+        // The conversation takes the place of this process.
+        let program = paths::program(model.run[0].as_ref())
+            .with_context(|| format!("{} is not an executable program", model.run[0]))?;
+        let error = Command::new(&program).args(&model.run[1..]).exec();
+        return Err(error).with_context(|| format!("could not run {}", program.display()));
+    };
+    ensure!(
+        model.kind() == Type::Generator,
+        "{id} is of type {}, not generator: it does not create files",
+        model.kind().text()
+    );
+    let id = id.to_owned();
+    let made = create::run(
+        &Forge::new(cfg),
+        &id,
+        create::Request {
+            prompt: if prompt == "-" {
+                std::io::read_to_string(std::io::stdin())?
+            } else {
+                prompt
+            },
+            attachments: create::list(&ask.attachment),
+            count: ask.count,
+            output: ask.output,
+            name: ask.name,
+            options: ask.set,
+        },
+    )?;
+    if json {
+        println!("{}", json!(made));
+    } else {
+        for file in &made.files {
+            println!("{}", file.display());
+        }
+    }
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<()> {
     let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if let Some(model) = cli.ask.model.clone() {
+        ensure!(
+            cli.action.is_none(),
+            "-M goes without a command; try `forge -M {model}`"
+        );
+        let cfg = Config::read(&cli.config.map_or_else(paths::config_file, Ok)?)?;
+        return ask(cfg, &model, cli.ask, cli.json);
+    }
     let action = match cli.action {
         Some(action) => action,
         None if terminal && !cli.json => Action::Dashboard,
@@ -559,14 +659,31 @@ fn run(cli: Cli) -> Result<()> {
                 } else {
                     format!("{here} of {} files", files.len())
                 };
-                lines.push(format!("{id}\t{}\t{state}\t{}", m.alias, m.description));
+                lines.push(format!(
+                    "{id}\t{}\t{state}\t{}\t{}",
+                    m.alias,
+                    m.kind().text(),
+                    m.description
+                ));
                 let files: Vec<_> = files
                     .iter()
                     .map(|f| json!({"file": f.place, "installed": f.installed(), "source": f.source}))
                     .collect();
-                rows.push(json!({"id": id, "alias": m.alias, "backend": m.backend,
+                rows.push(
+                    json!({"id": id, "alias": m.alias, "type": m.kind(), "backend": m.backend,
                     "description": m.description, "default": *id == cfg.default_model,
-                    "installed": here == files.len(), "files": files}));
+                    "installed": here == files.len(), "files": files}),
+                );
+            }
+            for (id, m) in &cfg.orchestrators {
+                lines.push(format!(
+                    "{id}\t{id}\tonline\torchestrator\t{}",
+                    m.description
+                ));
+                rows.push(
+                    json!({"id": id, "type": m.kind(), "description": m.description,
+                    "run": m.run}),
+                );
             }
             print(lines.join("\n"), json!(rows));
         }

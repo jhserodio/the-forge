@@ -134,6 +134,32 @@ impl Machine {
             ),
         );
     }
+    /// `art`: a server with two files in its own directory, beside the two models.
+    pub fn studio() -> Self {
+        let m = Self::ready();
+        m.program("studio", "exec python3 -I \"$HOME/server.py\" \"$@\"");
+        m.write("server.py", include_str!("server.py"));
+        let port = free_port();
+        let file = |name: &str| {
+            format!(
+                "[[models.art.files]]\nrepo = \"test/art\"\nrevision = \"{}\"\nfile = \"{name}\"\nbytes = 3\nsha256 = \"{ABC}\"\npath = \"models/{name}\"\n",
+                "a".repeat(40)
+            )
+        };
+        m.write(
+        Self::CONFIG,
+        &format!(
+            "{}[backends.studio]\nkind = \"command\"\nprogram = \"studio\"\nargs = [\"--port\", \"{{port}}\"]\ndirectory = \"~/studio\"\nport = {port}\ndrain_timeout_seconds = 1\nhealth = \"/stats\"\nbusy = {{ path = \"/queue\", pointer = \"/running/0\" }}\n[models.art]\nbackend = \"studio\"\nalias = \"artist\"\nargs = [\"--fast\"]\n{}{}",
+            m.read(Self::CONFIG),
+            file("paint.bin"),
+            file("brush.bin"),
+        ),
+    );
+        m.write("studio/models/paint.bin", "abc");
+        m.write("studio/models/brush.bin", "abc");
+        m
+    }
+
     pub fn install(&self, id: &str) {
         self.write(
             &format!(".local/share/the-forge/models/{ABC}/{id}.basalt"),

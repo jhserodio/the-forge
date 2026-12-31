@@ -1,40 +1,10 @@
 mod support;
 use std::fs;
-use support::{ABC, Machine};
-
-/// `art`: a server with two files in its own directory, beside the two models.
-fn studio() -> Machine {
-    let m = Machine::ready();
-    m.program("studio", "exec python3 -I \"$HOME/server.py\" \"$@\"");
-    m.write("server.py", include_str!("support/server.py"));
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let file = |name: &str| {
-        format!(
-            "[[models.art.files]]\nrepo = \"test/art\"\nrevision = \"{}\"\nfile = \"{name}\"\nbytes = 3\nsha256 = \"{ABC}\"\npath = \"models/{name}\"\n",
-            "a".repeat(40)
-        )
-    };
-    m.write(
-        Machine::CONFIG,
-        &format!(
-            "{}[backends.studio]\nkind = \"command\"\nprogram = \"studio\"\nargs = [\"--port\", \"{{port}}\"]\ndirectory = \"~/studio\"\nport = {port}\ndrain_timeout_seconds = 1\nhealth = \"/stats\"\nbusy = {{ path = \"/queue\", pointer = \"/running/0\" }}\n[models.art]\nbackend = \"studio\"\nalias = \"artist\"\nargs = [\"--fast\"]\n{}{}",
-            m.read(Machine::CONFIG),
-            file("paint.bin"),
-            file("brush.bin"),
-        ),
-    );
-    m.write("studio/models/paint.bin", "abc");
-    m.write("studio/models/brush.bin", "abc");
-    m
-}
+use support::Machine;
 
 #[test]
 fn a_server_takes_its_turn_on_the_gpu() {
-    let m = studio();
+    let m = Machine::studio();
     m.ok(&["start", "one"]);
     let text = m.ok(&["start", "art"]);
     assert!(
@@ -65,7 +35,7 @@ fn a_server_takes_its_turn_on_the_gpu() {
 
 #[test]
 fn a_running_job_is_not_interrupted() {
-    let m = studio();
+    let m = Machine::studio();
     m.ok(&["start", "art"]);
     m.write("queue.json", r#"{"running": [["job"]]}"#);
     assert_eq!(m.json(&["status"])["active"]["state"], "working");
@@ -80,7 +50,7 @@ fn a_running_job_is_not_interrupted() {
 
 #[test]
 fn a_broken_server_does_not_cost_the_working_model() {
-    let m = studio();
+    let m = Machine::studio();
     m.ok(&["start", "one"]);
     m.write("crash-server", "");
     let error = m.fails(&["start", "art"]);
@@ -92,7 +62,7 @@ fn a_broken_server_does_not_cost_the_working_model() {
 
 #[test]
 fn every_file_goes_to_its_place() {
-    let m = studio();
+    let m = Machine::studio();
     assert!(m.ok(&["models", "verify", "art"]).lines().count() == 2);
     fs::remove_file(m.path("studio/models/brush.bin")).unwrap();
     assert!(m.ok(&["models", "list"]).contains("1 of 2 files"));
@@ -118,7 +88,7 @@ fn every_file_goes_to_its_place() {
 
 #[test]
 fn opencode_is_only_told_about_language_models() {
-    let m = studio();
+    let m = Machine::studio();
     let entry = m.ok(&["opencode", "config"]);
     assert!(entry.contains("model-one") && !entry.contains("artist"));
 }

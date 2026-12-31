@@ -1,5 +1,5 @@
 //! The TOML configuration: which engines exist and which models they can run.
-use crate::paths;
+use crate::{create::Create, paths};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,7 +18,14 @@ pub struct Config {
     #[serde(default)]
     pub paths: Paths,
     pub backends: BTreeMap<String, Backend>,
+    /// What holds for every model of a type.
+    #[serde(default)]
+    pub types: BTreeMap<Type, OfType>,
+    /// The ones that use the GPU.
     pub models: BTreeMap<String, Model>,
+    /// The ones that do not, taken out of `models` when the file is read.
+    #[serde(skip)]
+    pub orchestrators: BTreeMap<String, Model>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -120,9 +127,47 @@ fn drain_timeout() -> u64 {
     120
 }
 
+/// What a model does with a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Type {
+    /// Holds a conversation.
+    Chat,
+    /// Takes one request and returns files.
+    Generator,
+    /// Talks to the user and operates the others, without using the GPU.
+    Orchestrator,
+}
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfType {
+    #[serde(default)]
+    pub skills: Vec<PathBuf>,
+}
+impl Type {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Generator => "generator",
+            Self::Orchestrator => "orchestrator",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
+    #[serde(rename = "type")]
+    kind: Option<Type>,
+    /// The program that opens a conversation with it.
+    #[serde(default)]
+    pub run: Vec<String>,
+    /// Directories with a `SKILL.md`: how to use this model well.
+    #[serde(default)]
+    pub skills: Vec<PathBuf>,
+    /// How to ask it for files.
+    pub create: Option<Create>,
+    #[serde(default)]
     pub backend: String,
     /// The name the engine answers to in its API: the id, unless given.
     #[serde(default)]
@@ -138,6 +183,12 @@ pub struct Model {
     pub files: Vec<Source>,
 }
 impl Model {
+    pub fn kind(&self) -> Type {
+        self.kind.unwrap_or(match self.create {
+            Some(_) => Type::Generator,
+            None => Type::Chat,
+        })
+    }
     pub fn sources(&self) -> impl Iterator<Item = &Source> {
         self.source.iter().chain(&self.files)
     }
@@ -244,12 +295,34 @@ impl Config {
         {
             *dir = paths::expand(dir)?;
         }
+        let of_types = self.types.values_mut().flat_map(|t| &mut t.skills);
+        for skill in of_types.chain(self.models.values_mut().flat_map(|m| &mut m.skills)) {
+            *skill = paths::expand(skill)?;
+        }
         for (id, b) in &mut self.backends {
             ensure!(safe(id), "invalid backend id: {id:?}");
             b.validate().with_context(|| format!("backend {id}"))?;
         }
+        (self.orchestrators, self.models) = std::mem::take(&mut self.models)
+            .into_iter()
+            .partition(|(_, m)| m.kind() == Type::Orchestrator);
+        for (id, m) in &self.orchestrators {
+            ensure!(safe(id), "invalid model id: {id:?}");
+            ensure!(!m.run.is_empty(), "model {id}: run is missing");
+            ensure!(
+                m.backend.is_empty() && m.create.is_none() && m.sources().next().is_none(),
+                "model {id}: an orchestrator is online, so it has no backend, create or files"
+            );
+        }
         for (id, m) in &mut self.models {
             ensure!(safe(id), "invalid model id: {id:?}");
+            ensure!(
+                (m.kind() == Type::Generator) == m.create.is_some(),
+                "model {id}: type = \"generator\" goes with [models.{id}.create]"
+            );
+            if let Some(create) = &mut m.create {
+                create.validate().with_context(|| format!("model {id}"))?;
+            }
             if m.alias.is_empty() {
                 m.alias.clone_from(id);
             }
@@ -261,6 +334,10 @@ impl Config {
             for source in m.sources() {
                 source.validate().with_context(|| format!("model {id}"))?;
             }
+            ensure!(
+                m.create.is_none() || backend.kind == Kind::Command,
+                "model {id}: create needs a backend of kind = \"command\""
+            );
             if backend.kind == Kind::Command {
                 ensure!(
                     m.source.is_none() && m.files.iter().all(|f| f.path.is_some()),
@@ -285,6 +362,10 @@ impl Config {
     }
     /// Look a model up by id or alias.
     pub fn model(&self, name: &str) -> Result<(&str, &Model)> {
+        ensure!(
+            !self.orchestrators.contains_key(name),
+            "{name} is an orchestrator and does not use the GPU; open it with `forge -M {name}`"
+        );
         self.models
             .iter()
             .find(|(id, m)| *id == name || m.alias == name)
@@ -293,6 +374,12 @@ impl Config {
                 let known: Vec<_> = self.models.keys().map(String::as_str).collect();
                 format!("unknown model {name:?}; configured: {}", known.join(", "))
             })
+    }
+    /// What to read before using `model`: first what holds for its type.
+    pub fn skills(&self, model: &Model) -> Vec<PathBuf> {
+        let of_type = self.types.get(&model.kind()).map(|t| &t.skills);
+        let all = of_type.into_iter().flatten().chain(&model.skills);
+        all.map(|s| s.join("SKILL.md")).collect()
     }
     pub fn backend(&self, model: &Model) -> &Backend {
         // validate() guarantees the key exists.
@@ -399,6 +486,33 @@ mod tests {
                 .place
                 .ends_with("ComfyUI/models/diffusion_models/flux-2-klein-4b.safetensors")
         );
+        // The workflows beside the example have every input it names.
+        assert_eq!(m.kind(), Type::Generator);
+        let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("config/workflows");
+        let mut create = m.create.clone().unwrap();
+        create.workflow = here.join("images.json");
+        create.workflow_with_attachments = Some(here.join("images-edit.json"));
+        create.check().unwrap();
+    }
+    #[test]
+    fn types_that_do_not_fit_are_refused() {
+        let boss = "[models.boss]\ntype = \"orchestrator\"\n";
+        for (extra, reason) in [
+            (format!("{boss}run = []"), "run is missing"),
+            (format!("{boss}run = [\"x\"]\nbackend = \"basalt\""), "is online"),
+            (
+                "[models.x]\ntype = \"generator\"\nbackend = \"basalt\"".into(),
+                "goes with [models.x.create]",
+            ),
+            (
+                "[models.x]\nbackend = \"basalt\"\n[models.x.create]\nworkflow = \"/w\"\noutput = \"1\"".into(),
+                "kind = \"command\"",
+            ),
+        ] {
+            let error = Config::parse(&format!("{TEMPLATE}\n{extra}")).unwrap_err();
+            let error = format!("{error:#}");
+            assert!(error.contains(reason), "{extra}: {error}");
+        }
     }
     #[test]
     fn a_server_needs_what_the_forge_cannot_guess() {
