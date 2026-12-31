@@ -1,3 +1,5 @@
+mod agent;
+
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::json;
@@ -60,6 +62,8 @@ enum Action {
     Status,
     /// Live screen with the model, the machine and keys to operate them
     Dashboard,
+    /// Ask about code, review it and propose changes with the active model
+    Agent(agent::Agent),
     /// Work with Herdr, which arranges the terminals and orchestrates the models
     Herdr {
         #[command(subcommand)]
@@ -319,6 +323,10 @@ fn run(cli: Cli) -> Result<()> {
             print(monitor::text(&s), json!(s));
         }
         Action::Dashboard => dashboard::run(path)?,
+        Action::Agent(options) => {
+            let (text, value) = agent::run(options, &path)?;
+            print(text, value);
+        }
         Action::Herdr {
             action: HerdrAction::Open { dir },
         } => {

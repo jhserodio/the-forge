@@ -14,8 +14,8 @@ Proposals for substantial changes, and the record of what was done. Copy [TEMPLA
 | [0006](0006-model-updates.md) | Model updates and rollback | Implemented |
 | [0007](0007-monitoring.md) | Health and hardware monitoring | Implemented |
 | [0008](0008-dashboard.md) | Terminal dashboard | Implemented |
-| [0009](0009-herdr-and-opencode.md) | Herdr and OpenCode integration | Partial |
-| [0010](0010-coding-agent.md) | Coding agent on the active model | Planned |
+| [0009](0009-herdr-and-opencode.md) | Herdr and OpenCode integration | Implemented |
+| [0010](0010-coding-agent.md) | Coding agent on the active model | Implemented |
 | [0011](0011-voice-control.md) | Voice control: "Forge on Fire" | Planned |
 | [0012](0012-art-and-audio.md) | Art and audio services | Planned |
 

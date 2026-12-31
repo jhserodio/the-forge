@@ -1,10 +1,21 @@
+[workspace]
+members = ["crates/forge-agent"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "AGPL-3.0-or-later"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
 [package]
 name = "the-forge"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.89"
+edition.workspace = true
+rust-version.workspace = true
 description = "Start, stop, record and monitor local AI models"
-license = "AGPL-3.0-or-later"
+license.workspace = true
 repository = "https://github.com/vnator/the-forge"
 publish = false
 
@@ -18,6 +29,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+forge-agent = { path = "crates/forge-agent" }
 clap = { version = "4", features = ["derive", "env"] }
 jiff = "0.2"
 ratatui = "0.30"
@@ -34,5 +46,5 @@ ureq = { version = "2", default-features = false, features = ["json"] }
 [profile.dev.package.sha2]
 opt-level = 3
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

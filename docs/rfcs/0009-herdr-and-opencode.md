@@ -1,7 +1,7 @@
 # RFC-0009: Herdr and OpenCode integration
 
 ## Metadata
-- Status: Partial
+- Status: Implemented
 - Created: 2026-12-31
 - Related: RFC-0003, RFC-0007, RFC-0008
 
@@ -20,7 +20,7 @@ Herdr organises the terminals and decides which model runs. OpenCode uses the ac
 
 - [x] `forge herdr open` and state reports, tested against a simulated `herdr`.
 - [x] `forge opencode config`, checked with the installed OpenCode.
-- [ ] Install Herdr. **Download: needs the founder's confirmation.**
+- [x] Install Herdr. **Download: needs the founder's confirmation.**
 
 ## Implementation record
 
@@ -30,4 +30,4 @@ Herdr organises the terminals and decides which model runs. OpenCode uses the ac
 - OpenCode lists every configured model, but only the active one answers. Switching is Herdr's or the user's decision.
 - The dashboard sends a report only when the state changes, and frees the pane on exit.
 - Verified on 2026-12-31 with OpenCode 2.5.1 in an isolated home and model 04 on the GPU: it listed both models, read a file with its tool and answered correctly.
-- **Open:** Herdr is not installed, so its commands were only checked against a simulation built from its documentation (0.9.5). Release file: `herdr-linux-x86_64`, 30.3 MB, SHA-256 `14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d`, from github.com/herdrdev/herdr.
+- The founder installed Herdr 0.9.5 (SHA-256 `14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d`, same as the release). Verified on 2026-12-31 in a separate session: `forge herdr open` made both panes; starting model 04 from one pane showed the dashboard's pane as `idle`, `working` and `done`; leaving the dashboard freed the pane.

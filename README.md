@@ -2,7 +2,7 @@
 
 A local command-line tool to manage AI models running on your own machine: start them, stop them, keep a history of what ran, and monitor them.
 
-> **Status:** Phase 0, project foundation. There is no application code yet.
+> **Status:** early development, used daily on one Linux machine. No release yet. See [what is done](docs/rfcs/README.md).
 
 ## Scope
 
@@ -13,7 +13,23 @@ The Forge does four things:
 3. **Record** what ran, when, with which configuration, and how it ended.
 4. **Monitor** the active model and the machine it runs on.
 
-It is not a coding agent, a chat interface, a voice assistant or a content pipeline. See [the vision](docs/product/vision.md).
+One model runs at a time: when one enters, the other leaves. Around this core there are optional parts, such as a [coding agent](crates/forge-agent/README.md). See [the vision](docs/product/vision.md).
+
+## Quick start
+
+Needs Linux with systemd, an NVIDIA GPU, Rust 1.89 or later and [Basalt](docs/rfcs/0003-model-lifecycle.md).
+
+```sh
+make install
+forge init                  # creates ~/.config/the-forge/forge.toml
+forge doctor                # says what is missing
+forge models install 04     # or: forge models adopt 04 FILE
+forge start 04
+forge status
+forge dashboard
+```
+
+`forge --help` lists every command. Add `--json` to use them from other programs.
 
 ## Documentation
 
