@@ -17,6 +17,7 @@ The dashboard uses the colours of the icon, and the bars show how close somethin
 - Titles are tomato, borders and the speed chart purple, and the selected line blue. The name of the program is lit from red to blue.
 - The state of the model keeps green, yellow and red, which people already know.
 - Terminals that do not announce 24-bit colour in `COLORTERM` get the nearest of the 256 standard colours.
+- Requested by the founder: the icon in the bottom right corner, with the version below it. It is drawn with half blocks, 20 × 20 pixels, from a copy of the icon with wider faces and lighter blues (`src/icon.rgba`). It only appears where nothing is written; the version always does.
 - The README has four badges in one row, in the style of React's.
 
 ## Tasks

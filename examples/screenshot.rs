@@ -14,7 +14,7 @@ use the_forge::{
 
 const GIB: u64 = 1 << 30;
 const COLUMNS: u16 = 104;
-const ROWS: u16 = 27;
+const ROWS: u16 = 33;
 /// Size of a character, in the units of the image.
 const W: f64 = 9.;
 const H: f64 = 19.;
@@ -146,6 +146,9 @@ fn shape(symbol: &str, x: f64, y: f64, chart: bool) -> Option<String> {
         "└" => line(format!("M{right} {cy}H{cx}V{y}")),
         "┘" => line(format!("M{x} {cy}H{cx}V{y}")),
         "░" => block(y + 4., H - 7., "#2d3038"),
+        // The two pixels of the icon; the lower one of `▀` is the colour behind.
+        "▀" => block(y, H / 2. + 0.4, "FILL"),
+        "▄" if !chart => block(y + H / 2., H / 2. + 0.4, "FILL"),
         "█" if !chart => block(y + 4., H - 7., "FILL"),
         _ => {
             let eighths = "▁▂▃▄▅▆▇█".chars().position(|c| symbol.starts_with(c))? + 1;
@@ -188,6 +191,15 @@ fn main() {
             let first = &buffer[(column, row)];
             let (fill, bold, behind) = look(first);
             if let Some(shape) = shape(first.symbol(), x, column) {
+                if let Some(behind) = &behind {
+                    let (y, height) = (y + H / 2., H / 2. + 0.4);
+                    let width = W + 0.4;
+                    writeln!(
+                        svg,
+                        "<rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" fill=\"{behind}\"/>"
+                    )
+                    .unwrap();
+                }
                 svg += &shape.replace("FILL", &fill);
                 svg.push('\n');
                 column += 1;
