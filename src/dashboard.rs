@@ -423,43 +423,6 @@ fn draw_models(f: &mut Frame, area: Rect, app: &App) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
-/// The icon in 20 × 20 pixels of red, green, blue and opacity.
-const ICON: &[u8; 1600] = include_bytes!("icon.rgba");
-const ICON_WIDTH: u16 = 20;
-const ICON_HEIGHT: u16 = 10;
-
-/// Each character holds two pixels, one above the other.
-fn icon() -> Vec<Line<'static>> {
-    let pixel = |x: usize, y: usize| {
-        let p = &ICON[(y * 20 + x) * 4..][..4];
-        (p[3] > 127).then(|| paint((p[0], p[1], p[2])))
-    };
-    let cell = |x, y| match (pixel(x, y), pixel(x, y + 1)) {
-        (Some(top), Some(bottom)) => Span::from("▀").fg(top).bg(bottom),
-        (Some(top), None) => Span::from("▀").fg(top),
-        (None, Some(bottom)) => Span::from("▄").fg(bottom),
-        (None, None) => Span::from(" "),
-    };
-    let row = |y| Line::from_iter((0..20).map(|x| cell(x, y)));
-    (0..20).step_by(2).map(row).collect()
-}
-/// The icon in the bottom right corner, if nothing is written there.
-fn draw_icon(f: &mut Frame, inside: Rect, lines: &[Line]) {
-    let Some(top) = inside.height.checked_sub(ICON_HEIGHT) else {
-        return;
-    };
-    let below = lines.iter().skip(usize::from(top)).map(Line::width).max();
-    if below.unwrap_or(0) + usize::from(ICON_WIDTH) + 2 > usize::from(inside.width) {
-        return;
-    }
-    let corner = Rect {
-        x: inside.right() - ICON_WIDTH - 1,
-        y: inside.y + top,
-        width: ICON_WIDTH,
-        height: ICON_HEIGHT,
-    };
-    f.render_widget(Paragraph::new(icon()), corner);
-}
 fn draw_machine(f: &mut Frame, area: Rect, s: &Snapshot) {
     let bar = bar_width(area);
     let m = &s.machine;
@@ -532,7 +495,6 @@ fn draw_machine(f: &mut Frame, area: Rect, s: &Snapshot) {
     }
     let version = concat!(" v", env!("CARGO_PKG_VERSION"), " ");
     let block = panel("Machine").title_bottom(Line::from(version.dark_gray()).right_aligned());
-    draw_icon(f, block.inner(area), &lines);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -937,24 +899,9 @@ mod tests {
         assert_eq!(colors(amount("", Some(1.), 20, String::new())), [blue; 20]);
     }
     #[test]
-    fn the_icon_never_covers_the_numbers() {
-        let a = app(Some(model(State::Idle)));
+    fn the_version_is_shown() {
         let version = concat!("v", env!("CARGO_PKG_VERSION"));
-        let count = |s: &str| s.matches('▀').count();
-        let whole = count(&screen(&a, 100, 60));
-        assert!(whole > 100);
-        for width in [76, 95, 110, 130, 200] {
-            for height in [18, 24, 30, 36, 40, 50] {
-                let s = screen(&a, width, height);
-                has(&s, &[version]);
-                let icon = count(&s) >= whole;
-                if height >= 24 {
-                    has(&s, &["14.0 / 16.0 GiB", "9.0 GiB", "1.0 GiB"]);
-                }
-                assert!(icon || height < 40, "{width} x {height}");
-            }
-        }
-        assert!(count(&screen(&a, 80, 24)) < whole);
+        has(&screen(&app(None), 80, 24), &[version]);
     }
     #[test]
     fn terminals_with_256_colours_get_the_nearest() {
