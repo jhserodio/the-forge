@@ -5,7 +5,7 @@ People who run models locally juggle long command lines, several backends and on
 ## Principles
 
 - **Local first.** Core operation needs no cloud service.
-- **Focus.** Install, control and monitor. Using the models is up to other tools.
+- **Focus.** Install, control and monitor, and ask for a file from the models that only make files. Conversation is up to other tools.
 - **One at a time.** One GPU, one active model. The Forge switches when told to and never decides a switch.
 - **Backend neutral.** Different inference engines sit behind the same commands.
 - **Explicit.** What will run is visible before it runs.
