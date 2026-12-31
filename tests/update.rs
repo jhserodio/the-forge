@@ -22,6 +22,7 @@ case "$*" in *test/two*) echo 'curl: (22) 404' >&2; exit 22;; */api/models/*) ca
 while [ "$1" != --output ]; do shift; done
 have=$(stat -c %s "$2" 2>/dev/null || echo 0)
 tail -c +$((have + 1)) "$HOME/hub.file" >> "$2"
+[ ! -e "$HOME/drop" ] || { rm "$HOME/drop"; truncate -s 2 "$2"; exit 92; }
 [ ! -e "$HOME/cut" ] || { truncate -s 1 "$2"; exit 18; }"#,
     );
 }
@@ -58,6 +59,18 @@ fn an_interrupted_download_resumes() {
         "huggingface.co/test/one/resolve/{}/one.basalt",
         "a".repeat(40)
     )));
+}
+
+#[test]
+fn a_cut_connection_resumes_by_itself() {
+    let m = machine();
+    m.write("drop", "");
+    let out = m.run(&["models", "install", "one"]);
+    let log = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success() && log.contains("resuming"), "{log}");
+    // The second call went on from the two bytes the first one left.
+    assert_eq!(m.read("curl-calls").lines().count(), 2);
+    m.ok(&["models", "verify", "one"]);
 }
 
 #[test]

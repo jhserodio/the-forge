@@ -31,3 +31,4 @@ Install a pinned model, see whether its repository has a newer file, move to it,
 - A finished download with a wrong digest is discarded, because resuming it would never fix it.
 - `forge models check` was run on 2026-12-31 against the real API: both models are up to date. A real `update` has therefore not been exercised; it is covered by simulated downloads.
 - Old files are never removed. There is no command to free that space yet.
+- When the server cuts a long transfer, the download resumes by itself, up to 20 times and only while each attempt gets further. Added on 2026-12-31 after a real 5.6 GB download was cut at 95%.

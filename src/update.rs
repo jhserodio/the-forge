@@ -11,11 +11,15 @@ use std::{
     io::IsTerminal,
     path::{Path, PathBuf},
     process::Command,
+    thread,
+    time::Duration,
 };
 
 const HUB: &str = "https://huggingface.co";
 /// Left free after a download, so the system keeps working.
 const SPARE: u64 = 5 << 30;
+/// How many times one file may be cut before giving up.
+const ATTEMPTS: u32 = 20;
 
 pub fn gib(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
@@ -83,9 +87,9 @@ pub fn install(pinned: &Pinned) -> Result<bool> {
         bail!("{} is already being downloaded", source.file_name());
     }
     let partial = store::beside(&pinned.place, "part");
-    let have = partial.metadata().map_or(0, |m| m.len());
-    if have < source.bytes {
-        let missing = source.bytes - have;
+    let size = || partial.metadata().map_or(0, |m| m.len());
+    if size() < source.bytes {
+        let missing = source.bytes - size();
         let free = free_space(dir)?;
         ensure!(
             free >= missing.saturating_add(SPARE),
@@ -104,16 +108,30 @@ pub fn install(pinned: &Pinned) -> Result<bool> {
         } else {
             "--silent"
         };
-        let status = curl()
-            .args([progress, "--show-error", "--continue-at", "-", "--output"])
-            .arg(&partial)
-            .arg(url)
-            .status()
-            .context("curl")?;
-        ensure!(
-            status.success(),
-            "the download was interrupted; run the command again to resume it"
-        );
+        // Servers cut long transfers. Go on by itself while each attempt gets further.
+        for attempt in 1.. {
+            let before = size();
+            let status = curl()
+                .args([progress, "--show-error", "--continue-at", "-", "--output"])
+                .arg(&partial)
+                .arg(&url)
+                .status()
+                .context("curl")?;
+            let now = size();
+            if status.success() || now >= source.bytes {
+                break;
+            }
+            ensure!(
+                now > before && attempt < ATTEMPTS,
+                "the download was interrupted; run the command again to resume it"
+            );
+            eprintln!(
+                "The connection was cut at {} of {}; resuming",
+                gib(now),
+                gib(source.bytes)
+            );
+            thread::sleep(Duration::from_secs(1));
+        }
     }
     if let Err(e) = store::verify(&partial, source) {
         // Resuming a wrong file would never fix it.
