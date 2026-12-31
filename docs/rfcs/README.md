@@ -24,6 +24,7 @@ Proposals for substantial changes, and the record of what was done. Copy [TEMPLA
 | [0016](0016-colours.md) | The colours of the icon | Implemented |
 | [0017](0017-create.md) | Create from the command line, and types of model | Implemented |
 | [0018](0018-agent-skills.md) | Guide and skills for contributing agents | Implemented |
+| [0019](0019-ci-checks.md) | Checks of contributions in the CI | Implemented |
 
 `Planned`: scope approved, no code. `In progress`: work on a branch. `Implemented`: code and tests are on `main`. `Partial`: on `main` with open tasks, listed in the RFC. `Withdrawn`: built and removed; the code is in the git history.
 
@@ -38,4 +39,4 @@ Suggestions outside an RFC, and any download, need the founder's approval first.
 
 ## Lifecycle of a proposal
 
-`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0018 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
+`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0019 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
