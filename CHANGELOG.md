@@ -17,3 +17,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge voice`: operate The Forge by saying "Forge on Fire" and a command (RFC-0011).
 - `kind = "command"`: servers such as ComfyUI take their turn on the GPU, with several pinned files per profile (RFC-0012).
 - `forge models install` resumes by itself when the connection is cut.
+- `forge models rename`, and the names `coder` and `master` instead of 04 and 05 (RFC-0013).

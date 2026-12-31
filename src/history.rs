@@ -44,6 +44,11 @@ enum Event {
         reason: Reason,
         totals: Option<Totals>,
     },
+    /// Not about one session: every earlier one of `from` now belongs to `to`.
+    Renamed {
+        from: String,
+        to: String,
+    },
     /// systemd saw the process end; `clean` is false for a crash.
     Ended {
         clean: bool,
@@ -133,6 +138,10 @@ impl History {
     pub fn stopping(&self, session: &str, reason: Reason, totals: Option<Totals>) -> Result<()> {
         self.append(session, Event::Stopping { reason, totals })
     }
+    pub fn renamed(&self, from: &str, to: &str) -> Result<()> {
+        let (from, to) = (from.into(), to.into());
+        self.append("", Event::Renamed { from, to })
+    }
     pub fn ended(&self, session: &str, clean: bool) -> Result<()> {
         self.append(session, Event::Ended { clean })
     }
@@ -180,6 +189,13 @@ impl History {
                 ));
                 continue;
             }
+            if let Event::Renamed { from, to } = &line.event {
+                for (s, _) in all.iter_mut().filter(|(s, _)| s.model == *from) {
+                    s.model.clone_from(to);
+                    s.alias.clone_from(to);
+                }
+                continue;
+            }
             let Some((s, asked)) = all
                 .iter_mut()
                 .rev()
@@ -212,7 +228,7 @@ impl History {
                         };
                     }
                 }
-                Event::Started { .. } | Event::Asleep | Event::Awake => {}
+                Event::Started { .. } | Event::Renamed { .. } | Event::Asleep | Event::Awake => {}
             }
         }
         Ok(all.into_iter().map(|(s, _)| s).collect())

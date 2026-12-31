@@ -3,7 +3,7 @@
 Reads chosen files, asks the active model, and proposes changes. Nothing is written until a person confirms it in the terminal. The model gets no tools and runs no commands.
 
 ```sh
-forge start 04
+forge start coder
 forge agent ask "Where is the hash checked? Cite lines." --file src/store.rs
 forge agent review changes.diff
 forge agent edit src/store.rs "Explain the retry in a comment."

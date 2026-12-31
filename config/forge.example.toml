@@ -1,5 +1,5 @@
 # The Forge configuration. Paths accept ~/. Check it with `forge config check`.
-default_model = "04"
+default_model = "coder"
 
 # [paths]
 # store = "~/.local/share/the-forge/models"
@@ -17,26 +17,24 @@ port = 8080
 startup_timeout_seconds = 300
 drain_timeout_seconds = 120 # how long stop and switch wait for running requests
 
-[models.04]
+[models.coder]
 backend = "basalt"
-alias = "04-qwen4-35b-nvfp4"
 description = "Qwen4 35B NVFP4: implementation"
 args = ["--max-context", "32768", "--kv", "int8", "--prefill-cpu-share", "0.2", "--vram-reserve-mib", "1503", "--ram-reserve-mib", "0", "--ple-io", "ram", "--spec", "8", "--drafter", "dflash2"]
 
-[models.04.source]
+[models.coder.source]
 repo = "kaushikvira/Qwen4-35B-A3B-nvfp4-basalt"
 revision = "3d7ac37200e3fd38219cca163f1fd4c3261b807d"
 file = "Qwen4-35B-A3B-NVFP4.basalt"
 bytes = 34384262390
 sha256 = "713ac2fbcf8e6a97d252fa55feba7a2c21fd347e4c315ddcbc547cddcd8f646c"
 
-[models.05]
+[models.master]
 backend = "basalt"
-alias = "05-qwen38-flash-next"
 description = "Qwen3.8 Flash Next: review and long context"
 args = ["--max-context", "32768", "--kv", "int8", "--prefill-cpu-share", "0.2", "--vram-reserve-mib", "1503", "--ram-reserve-mib", "9876", "--resident-budget-gib", "16"]
 
-[models.05.source]
+[models.master.source]
 repo = "jesdga/Qwen3.8-Flash-Next-Basalt"
 revision = "b6a694483e1b7b5608b573830874ebaac1134359"
 file = "Qwen3.8-FN-UD-IQ3_XXS.basalt"

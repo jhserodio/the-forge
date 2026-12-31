@@ -110,7 +110,7 @@ fn filler(word: &str) -> bool {
     ];
     FILLER.contains(&word)
 }
-/// "quatro", "four", "04" and "4" are the same model.
+/// "quatro", "four", "04" and "4" are the same name.
 fn squash<'a>(words: impl Iterator<Item = &'a str>) -> String {
     let digits = words.map(|w| match w {
         "zero" => "0",
@@ -378,11 +378,31 @@ mod tests {
             ("Forge on Fire, wake up", Command::Wake),
             ("Forge on Fire, mostra o histórico", Command::History),
             ("Forge on Fire, start", Command::Start(None)),
-            ("Forge on Fire, start model 4", start("04")),
-            ("Forge on Fire, troca para o modelo cinco", start("05")),
-            ("Forge on Fire, switch to model zero five.", start("05")),
+            ("Forge on Fire, start coder", start("coder")),
+            ("Forge on Fire, troca para o master", start("master")),
+            (
+                "Forge on Fire, switch to the Master model.",
+                start("master"),
+            ),
         ] {
             assert_eq!(hear(text), Heard::Command(command), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_number_is_also_a_name() {
+        let text = crate::config::TEMPLATE.replace("models.master", "models.05");
+        let cfg = Config::parse(&text).unwrap();
+        for said in [
+            "start model 5",
+            "troca para o modelo cinco",
+            "use zero five",
+        ] {
+            assert_eq!(
+                understand(&format!("Forge on Fire, {said}"), false, &cfg),
+                Heard::Command(Command::Start(Some("05".into()))),
+                "{said}"
+            );
         }
     }
 

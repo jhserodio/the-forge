@@ -18,6 +18,7 @@ Proposals for substantial changes, and the record of what was done. Copy [TEMPLA
 | [0010](0010-coding-agent.md) | Coding agent on the active model | Implemented |
 | [0011](0011-voice-control.md) | Voice control: "Forge on Fire" | Implemented |
 | [0012](0012-art-and-audio.md) | Art and audio services | Partial |
+| [0013](0013-model-names.md) | Model names | Implemented |
 
 `Planned`: scope approved, no code. `In progress`: work on a branch. `Implemented`: code and tests are on `main`. `Partial`: on `main` with open tasks, listed in the RFC.
 
@@ -32,4 +33,4 @@ Suggestions outside an RFC, and any download, need the founder's approval first.
 
 ## Lifecycle of a proposal
 
-`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0012 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
+`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0013 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.

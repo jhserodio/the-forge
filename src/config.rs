@@ -140,7 +140,8 @@ fn drain_timeout() -> u64 {
 #[serde(deny_unknown_fields)]
 pub struct Model {
     pub backend: String,
-    /// The name the engine answers to in its API.
+    /// The name the engine answers to in its API: the id, unless given.
+    #[serde(default)]
     pub alias: String,
     #[serde(default)]
     pub description: String,
@@ -263,8 +264,11 @@ impl Config {
             ensure!(safe(id), "invalid backend id: {id:?}");
             b.validate().with_context(|| format!("backend {id}"))?;
         }
-        for (id, m) in &self.models {
+        for (id, m) in &mut self.models {
             ensure!(safe(id), "invalid model id: {id:?}");
+            if m.alias.is_empty() {
+                m.alias.clone_from(id);
+            }
             ensure!(safe(&m.alias), "model {id}: invalid alias");
             let backend = self
                 .backends
@@ -451,9 +455,9 @@ mod tests {
                 "only for kind",
             ),
             (
-                "[models.04.source]",
-                "[[models.04.files]]",
-                "one [models.04.source]",
+                "[models.coder.source]",
+                "[[models.coder.files]]",
+                "one [models.coder.source]",
             ),
         ] {
             let changed = text.replacen(from, to, 1);
@@ -465,10 +469,10 @@ mod tests {
     #[test]
     fn models_are_found_by_id_and_alias() {
         let cfg = Config::parse(TEMPLATE).unwrap();
-        let (id, m) = cfg.model("05").unwrap();
+        let (id, m) = cfg.model("master").unwrap();
         assert_eq!(cfg.model(&m.alias).unwrap().0, id);
         let error = cfg.model("nope").unwrap_err().to_string();
-        assert!(error.contains("04, 05"), "{error}");
+        assert!(error.contains("coder, master"), "{error}");
     }
     #[test]
     fn bad_values_are_refused_with_the_reason() {
@@ -482,7 +486,7 @@ mod tests {
             ),
             ("\"--kv\"", "\"--port=1\"", "set by The Forge"),
             (
-                "default_model = \"04\"",
+                "default_model = \"coder\"",
                 "default_model = \"x\"",
                 "default_model",
             ),

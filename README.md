@@ -23,13 +23,13 @@ Needs Linux with systemd, an NVIDIA GPU, Rust 1.89 or later and [Basalt](docs/rf
 make install
 forge init                  # creates ~/.config/the-forge/forge.toml
 forge doctor                # says what is missing
-forge models install 04     # or: forge models adopt 04 FILE
-forge start 04
+forge models install coder  # or: forge models adopt coder FILE
+forge start coder
 forge status
 forge dashboard
 ```
 
-`forge --help` lists every command. Add `--json` to use them from other programs.
+`coder` is Qwen4 35B and `master` is Qwen3.8 Flash Next; `forge models rename` changes a name. `forge --help` lists every command. Add `--json` to use them from other programs.
 
 ## Documentation
 

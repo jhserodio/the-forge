@@ -211,3 +211,33 @@ pub fn rollback(cfg: &Config, config: &Path, id: &str) -> Result<Source> {
     replace(&previous_file(cfg, id)?, &serde_json::to_vec_pretty(&pins)?)?;
     Ok(old)
 }
+
+/// Give model `id` another name, also in its API. Its files stay where they are.
+pub fn rename(cfg: &Config, config: &Path, id: &str, new: &str) -> Result<()> {
+    if let Ok((other, _)) = cfg.model(new)
+        && (other != id || new == id)
+    {
+        bail!("{new} is already the name of {other}");
+    }
+    let mut doc: toml_edit::DocumentMut = fs::read_to_string(config)?.parse()?;
+    let models = doc["models"].as_table_like_mut().context("models")?;
+    let mut model = models.remove(id).context("model")?;
+    if let Some(table) = model.as_table_like_mut() {
+        table.remove("alias");
+    }
+    models.insert(new, model);
+    if cfg.model(&cfg.default_model)?.0 == id {
+        let value = doc["default_model"].as_value_mut().context("default")?;
+        let decor = value.decor().clone();
+        *value = new.into();
+        *value.decor_mut() = decor;
+    }
+    let text = doc.to_string();
+    Config::parse(&text)?;
+    replace(config, text.as_bytes())?;
+    let pins = previous_file(cfg, id)?;
+    if pins.exists() {
+        fs::rename(pins, previous_file(cfg, new)?)?;
+    }
+    Ok(())
+}

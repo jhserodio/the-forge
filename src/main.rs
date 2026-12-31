@@ -179,6 +179,12 @@ enum ModelAction {
         /// Model id or alias
         model: String,
     },
+    /// Give a model another name; the history follows it and nothing is downloaded
+    Rename {
+        /// Model id or alias
+        model: String,
+        name: String,
+    },
     /// Bring a file already on this machine into the store, after verifying it
     Adopt {
         /// Model id or alias
@@ -623,6 +629,24 @@ fn run(cli: Cli) -> Result<()> {
                     &old.revision[..12]
                 ),
                 json!({"model": id, "source": old}),
+            );
+        }
+        Action::Models {
+            action: ModelAction::Rename { model, name },
+        } => {
+            let forge = Forge::new(Config::read(&path)?);
+            let (id, _) = forge.cfg.model(&model)?;
+            ensure!(
+                forge.active()?.is_none_or(|a| a.model != id),
+                "{id} is running; stop it first"
+            );
+            update::rename(&forge.cfg, &path, id, &name)?;
+            forge.history()?.renamed(id, &name)?;
+            print(
+                format!(
+                    "{id} is now {name}. If OpenCode uses it, run: forge opencode config --write"
+                ),
+                json!({"model": name, "previous": id}),
             );
         }
         Action::Models {
