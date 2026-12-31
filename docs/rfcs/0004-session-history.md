@@ -30,4 +30,4 @@ Record each session: model, file digest, arguments, start, ready and end times, 
 - The Forge generates the session id instead of using systemd's invocation id, and writes the start before the service exists. An engine that fails at once would otherwise end before its start was recorded.
 - A stop made directly through systemd counts as `stopped`.
 - If the history cannot be written, the command warns and the model still runs.
-- Verified on 2026-12-31 with the real systemd and a simulated engine: crash, normal stop, stop through `systemctl`, and paths with spaces and `%`.
+- Verified on 2026-12-31 with the real systemd and a simulated engine: crash, normal stop, stop through `systemctl`, and a path with spaces and `%`. The first merge (049f25a) stated this before it was true: the hook wrote to a wrong directory when the path had a `%`. Fixed right after, with a test.

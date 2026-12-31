@@ -64,12 +64,12 @@ pub fn stop() -> Result<()> {
     Ok(())
 }
 
-/// Quote one word for a systemd command line, where `%` and `$` are special.
+/// Quote one word of a command property. systemd-run splits it into words itself and
+/// leaves `%` alone; systemd replaces `$` when it runs the command.
 fn quote(word: &str) -> String {
     let escaped = word
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace('%', "%%")
         .replace('$', "$$");
     format!("\"{escaped}\"")
 }
@@ -80,6 +80,8 @@ pub fn run(description: &str, command: &[String], after: &[String]) -> Result<()
     let after: Vec<_> = after.iter().map(|w| quote(w)).collect();
     let out = Command::new("systemd-run")
         .args(["--user", "--quiet", "--collect", "--service-type=exec"])
+        // Engine arguments are literal text.
+        .arg("--expand-environment=no")
         .arg(format!("--unit={NAME}"))
         .arg(format!("--description={description}"))
         .arg("--property=TimeoutStopSec=60")
@@ -112,6 +114,6 @@ pub fn tail(lines: usize) -> String {
 mod tests {
     #[test]
     fn systemd_words_are_quoted() {
-        assert_eq!(super::quote(r#"/a b/50%/$x"\"#), r#""/a b/50%%/$$x\"\\""#);
+        assert_eq!(super::quote(r#"/a b/50%/$x"\"#), r#""/a b/50%/$$x\"\\""#);
     }
 }

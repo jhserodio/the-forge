@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Simulated systemd-run, systemctl and journalctl for one user service."""
-import json, os, signal, subprocess, sys, time, uuid
+import json, os, shlex, signal, subprocess, sys, time, uuid
 
 home = os.environ["HOME"]
 unit, log = f"{home}/unit.json", f"{home}/unit.log"
@@ -48,7 +48,8 @@ if name == "systemd-run":
     result = "success" if stopped or code == 0 else "exit-code"
     env = dict(os.environ, SERVICE_RESULT=result, EXIT_STATUS=str(code), INVOCATION_ID=invocation)
     for post in posts:
-        subprocess.run(post, shell=True, env=env)
+        # Split by systemd-run, then `$$` becomes `$` when it runs. `%` is not special.
+        subprocess.run([w.replace("$$", "$") for w in shlex.split(post)], env=env)
     os.remove(unit)
 elif name == "systemctl":
     assert args.pop(0) == "--user"

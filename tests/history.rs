@@ -91,3 +91,23 @@ fn nothing_said_to_the_model_is_stored() {
         "{raw}"
     );
 }
+
+#[test]
+fn the_end_is_recorded_in_a_directory_with_unusual_characters() {
+    let m = Machine::ready();
+    let state = m.path("my state 50% $HOME \"x\"");
+    let config = m.read(Machine::CONFIG).replacen(
+        "[backends",
+        &format!("[paths]\nstate = '{}'\n[backends", state.display()),
+        1,
+    );
+    m.write(Machine::CONFIG, &config);
+    m.ok(&["start"]);
+    // Not through The Forge, so only the hook can record the end.
+    std::process::Command::new(m.path("bin/systemctl"))
+        .args(["--user", "stop", "the-forge.service"])
+        .env("HOME", m.path(""))
+        .status()
+        .unwrap();
+    assert_eq!(outcomes(&m), ["one stopped"]);
+}
