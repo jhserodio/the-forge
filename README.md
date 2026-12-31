@@ -225,7 +225,7 @@ Early development: used daily on one Linux machine, with no release yet. Command
 
 ## Contributing
 
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md): substantial changes begin as an RFC, and commits are signed off with `git commit -s`. `make check` and `make test` run what the CI runs, without a GPU or a model.
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md): substantial changes begin as an RFC, and commits are signed off with `git commit -s`. Agents have their own guide in [AGENTS.md](AGENTS.md). `make check` and `make test` run what the CI runs, without a GPU or a model.
 
 ## License
 

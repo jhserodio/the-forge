@@ -23,3 +23,4 @@ This project will follow [Semantic Versioning 2.0.0](https://semver.org/).
 - `forge -C PROMPT -M MODEL`: ask a generator for files, with `-A` for pictures and SVG, options, sprites and JSON (RFC-0017).
 - Models have a type: `chat`, `generator` or `orchestrator`. `forge -M MODEL` describes one, or opens an orchestrator (RFC-0017).
 - `skills`: where the instructions for each type and each model are (RFC-0017).
+- `AGENTS.md` and the skills `forge-spec-plan`, `forge-performance` and `forge-review`, for agents that contribute (RFC-0018).

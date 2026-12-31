@@ -18,4 +18,6 @@
 
 ## Checklist
 - [ ] Meets the definition of done in docs/development/code-review.md
-- [ ] Commits are signed off
+- [ ] Everything is in English, including messages, fixtures and commits
+- [ ] Substantial AI assistance is disclosed above or in a commit trailer
+- [ ] Every commit is signed off by its contributor

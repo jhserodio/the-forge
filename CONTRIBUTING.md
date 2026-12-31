@@ -8,7 +8,7 @@ The Forge is in early development. The process is described in full in [the cont
 4. Write [Conventional Commits](docs/development/commit-conventions.md) and add your sign-off with `git commit -s`.
 5. Open a pull request. It is squash merged after [review](docs/development/code-review.md) and passing checks.
 
-All project communication is in English. AI assistance is allowed under the [AI contribution policy](docs/governance/ai-contribution-policy.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+Everything the project owns is in English: code, tests, messages, documentation, commits and pull requests. [AGENTS.md](AGENTS.md#english) has the complete rule, for people and agents. AI assistance is allowed under the [AI contribution policy](docs/governance/ai-contribution-policy.md); agents follow [AGENTS.md](AGENTS.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Contribution rights
 
