@@ -2,26 +2,24 @@
 
 Phases are ordered; none has a date.
 
-## Phase 0 — Foundation (current)
+## Phase 0 — Foundation (done)
 
 - License, governance and contribution documents.
 - Open decisions in [RFC-0001](docs/rfcs/0001-project-governance-and-contribution-process.md).
 
-## Phase 1 — Lifecycle
+## Phase 1 — Operation (current)
 
-- RFC for the core model: backends, model profiles, sessions.
-- Start and stop one model on a first backend, configured in TOML.
-- Continuous integration for format, lint and tests.
+Each item is an RFC with its own status in [the RFC index](docs/rfcs/README.md):
 
-## Phase 2 — History
+- Command-line tool, lifecycle and history (0002 to 0004).
+- Independent storage, updates and rollback (0005, 0006).
+- Monitoring and dashboard (0007, 0008).
 
-- Persistent record of sessions, configuration used and outcome.
+## Phase 2 — Integrations
 
-## Phase 3 — Monitoring
-
-- Terminal dashboard: active model, GPU, memory, throughput, errors.
+- Herdr and OpenCode (0009), coding agent (0010), voice (0011), art and audio (0012).
 
 ## Later
 
-- Additional backends.
-- Optional integrations with terminal multiplexers and coding agents.
+- First tagged release and public repository.
+- Additional engines.

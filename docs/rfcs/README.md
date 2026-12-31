@@ -1,10 +1,35 @@
 # RFCs
 
-Proposals for substantial changes. Copy [TEMPLATE.md](TEMPLATE.md) to `NNNN-title.md`.
+Proposals for substantial changes, and the record of what was done. Copy [TEMPLATE.md](TEMPLATE.md) to `NNNN-title.md`.
 
-Lifecycle: `Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. An accepted RFC becomes `Implemented` when its code and tests are on `main`; its *Implementation record* says what was built and what was not verified.
+## Status
 
 | RFC | Title | Status |
 | --- | --- | --- |
 | [0001](0001-project-governance-and-contribution-process.md) | Project governance and contribution process | Accepted |
 | [0002](0002-cli-and-configuration.md) | Command-line tool and TOML configuration | Implemented |
+| [0003](0003-model-lifecycle.md) | Model lifecycle | In progress |
+| [0004](0004-session-history.md) | Session history | Planned |
+| [0005](0005-independent-storage.md) | Storage and GPU lock independent of the benchmark repository | Planned |
+| [0006](0006-model-updates.md) | Model updates and rollback | Planned |
+| [0007](0007-monitoring.md) | Health and hardware monitoring | Planned |
+| [0008](0008-dashboard.md) | Terminal dashboard | Planned |
+| [0009](0009-herdr-and-opencode.md) | Herdr and OpenCode integration | Planned |
+| [0010](0010-coding-agent.md) | Coding agent on the active model | Planned |
+| [0011](0011-voice-control.md) | Voice control: "Forge on Fire" | Planned |
+| [0012](0012-art-and-audio.md) | Art and audio services | Planned |
+
+`Planned`: scope approved, no code. `In progress`: work on a branch. `Implemented`: code and tests are on `main`. `Partial`: on `main` with open tasks, listed in the RFC.
+
+## Resuming the work
+
+1. Take the first RFC that is not `Implemented`. Its *Decisions* are settled; its unchecked *Tasks* are what is left.
+2. Look for its branch, `feat/rfc-NNNN-…`; otherwise create one from `main`.
+3. Implement with automated tests. `make check` and `make test` must pass.
+4. Update the RFC (tasks, *Implementation record*), this table and the changelog, then squash merge.
+
+Suggestions outside an RFC, and any download, need the founder's approval first.
+
+## Lifecycle of a proposal
+
+`Draft` → `Discussion` → `Final Review` → `Accepted`, `Deferred` or `Rejected`. RFCs 0002 to 0012 were requested and accepted directly by the founder on 2026-12-31, during the solo-maintainer phase.
